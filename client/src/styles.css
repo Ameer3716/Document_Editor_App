@@ -177,7 +177,13 @@ h1, h2, h3 { margin: 0; }
 .tool:hover:not(:disabled) { background: #f7f5f0; border-color: var(--line-strong); }
 .tool.active { background: var(--accent-soft); border-color: #c9cdf7; color: var(--accent); }
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
-.tool.with-text { width: auto; padding: 0 10px; gap: 6px; font-weight: 550; font-size: 13.5px; }
+.tool.with-text {
+  /* An icon plus a label sits in one row (the base .tool is a one-cell grid for icon-only buttons). */
+  display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px;
+  width: auto; flex: none; padding: 0 12px 0 10px; white-space: nowrap;
+  font: inherit; font-size: 13.5px; font-weight: 550; line-height: 1;
+}
+.tool.with-text > svg { flex: none; }
 .toolbar-note { margin-left: 8px; font-size: 13px; color: var(--danger); font-weight: 600; }
 
 .select-wrap { position: relative; display: inline-block; }

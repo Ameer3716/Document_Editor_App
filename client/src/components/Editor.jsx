@@ -460,7 +460,8 @@ function ImportFile({ editor }) {
         onMouseDown={keepFocus}
         onClick={() => input.current?.click()}
       >
-        <Upload size={16} /> <span>{busy ? 'Importing…' : 'Import file'}</span>
+        <Upload size={16} />
+        <span>{busy ? 'Importing…' : 'Import file'}</span>
       </button>
       <input ref={input} type="file" accept={types.join(',')} hidden onChange={pick} aria-label="Import file into this document" />
       {error && <span className="toolbar-note" role="alert">{error}</span>}
