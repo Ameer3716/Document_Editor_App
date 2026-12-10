@@ -7,7 +7,7 @@ A lightweight collaborative document editor inspired by Google Docs: create and 
 | **Frontend** | React + [TipTap](https://tiptap.dev) (ProseMirror) rich-text editor, built with Vite |
 | **Backend** | Node.js + Express 5 |
 | **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres (Supabase) via `DATABASE_URL` in production |
-| **Tests** | Node's built-in test runner, 14 tests (`npm test`) |
+| **Tests** | Node's built-in test runner, 17 tests (`npm test`) |
 
 ![Documents](docs/screenshots/2-documents.jpg)
 
@@ -75,7 +75,7 @@ Sign-in is a user picker (no passwords; see "Why mocked auth" below).
 **5. Quality**
 - Input validation and consistent JSON errors on every route (bad JSON, missing fields, wrong types, oversized bodies, unknown ids).
 - Server-side HTML sanitization (documents are rendered in other users' browsers), security headers including a CSP.
-- 14 automated tests: save/reopen with formatting, the whole sharing matrix (owner / editor / viewer / stranger, revoke), validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler).
+- 17 automated tests: save/reopen with formatting, the whole sharing matrix (owner / editor / viewer / stranger, revoke), validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler, and a check that the server loads the way Vercel's loader does).
 - Accessible basics: labelled controls, `aria-pressed` toolbar state, `role="alert"` errors, focus styles, Escape closes dialogs.
 
 ## Why mocked auth

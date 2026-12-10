@@ -29,7 +29,7 @@ Fastest sharing check: sign in as Alice → open *Welcome to Collab Docs* → **
 | `VIDEO_URL.txt` | Walkthrough video URL |
 | `server/` | Node + Express API, access control, import, sanitization, database layer, seed |
 | `client/` | React + TipTap editor UI (Vite) |
-| `test/` | 14 automated tests (API behaviour, plus the real `pg` driver and the Vercel handler) |
+| `test/` | 17 automated tests (API behaviour, plus the real `pg` driver, the Vercel handler and Vercel-loader compatibility) |
 | `samples/` | `.md`, `.txt` and `.docx` files to try the import |
 | `docs/screenshots/` | Screenshots of sign-in, documents list, editor and share dialog |
 | `api/index.js`, `vercel.json` | Vercel serverless entry point and configuration (deployed on Vercel + Supabase) |
@@ -42,7 +42,7 @@ Fastest sharing check: sign in as Alice → open *Welcome to Collab Docs* → **
 npm install
 npm run build
 npm start          # http://localhost:3001  (embedded Postgres, auto-seeded)
-npm test           # 14 tests, ~5 s
+npm test           # 17 tests, ~6 s
 ```
 
 Needs Node.js 20+. No database or account required.
@@ -53,7 +53,7 @@ Needs Node.js 20+. No database or account required.
 - **File upload**: `.txt`, `.md`, `.docx` (max 2 MB) become a new editable document. Supported types are shown in the UI and enforced on the server with clear errors.
 - **Sharing**: owner grants *Can edit* or *View only* by email, changes or revokes it; owned and shared documents are shown separately with role badges. Permissions are enforced on the server (viewer edit → 403; no access → 404).
 - **Persistence**: PostgreSQL (embedded PGlite locally, `DATABASE_URL` in production). Stale saves are rejected with a "Load latest / Keep mine" choice rather than silently overwriting. Open pages pick up collaborators' changes (and revoked access) within about 6 seconds.
-- **Quality**: validation and JSON errors on every route, HTML sanitization, security headers, 14 automated tests, README, architecture note, AI note.
+- **Quality**: validation and JSON errors on every route, HTML sanitization, security headers, 17 automated tests, README, architecture note, AI note.
 
 ## What is partial or not done
 
