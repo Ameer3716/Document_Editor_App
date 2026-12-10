@@ -7,7 +7,7 @@ A lightweight collaborative document editor inspired by Google Docs: create and 
 | **Frontend** | React + [TipTap](https://tiptap.dev) (ProseMirror) rich-text editor, built with Vite |
 | **Backend** | Node.js + Express 5 |
 | **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres (Supabase) via `DATABASE_URL` in production |
-| **Tests** | Node's built-in test runner, 52 tests (`npm test`) |
+| **Tests** | Node's built-in test runner, 60 tests (`npm test`) |
 
 | | |
 |---|---|
@@ -86,8 +86,8 @@ You can **create your own account** (name, email, password) on the sign-in scree
 
 **5. Quality**
 - Input validation and consistent JSON errors on every route (bad JSON, missing fields, wrong types, oversized bodies, unknown ids).
-- Server-side HTML sanitization (documents are rendered in other users' browsers), security headers including a CSP.
-- 52 automated tests: save/reopen with formatting, the whole sharing matrix (owner / manager / editor / viewer / stranger, revoke), accounts and sessions (hashing, token expiry and tampering, lockout), manager escalation limits, expiring access, the audit log, an upgrade test that migrates a database created by the previous release without losing a row, validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler, and a check that the server loads the way Vercel's loader does).
+- Server-side HTML sanitization (documents are rendered in other users' browsers), security headers including a CSP, an HttpOnly session cookie, CSRF checks and parameterised SQL only (see Authentication and security below).
+- 60 automated tests: save/reopen with formatting, the whole sharing matrix (owner / manager / editor / viewer / stranger, revoke), accounts and sessions (hashing, token expiry and tampering, lockout), manager escalation limits, expiring access, the audit log, cookie flags, CSRF refusals, SQL-injection payloads plus a static check that no SQL is built from values, an upgrade test that migrates a database created by the previous release without losing a row, validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler, and a check that the server loads the way Vercel's loader does).
 - Accessible basics: labelled controls, `aria-pressed` toolbar state, `role="alert"` errors, focus styles, Escape closes dialogs.
 
 ## Roles and permissions
@@ -106,12 +106,14 @@ You can **create your own account** (name, email, password) on the sign-in scree
 - **Audit trail:** every grant, change and removal is recorded (who, whom, which role, until when) and shown to owners and managers.
 - The server computes `permissions` for each document and the client draws its controls from that, so the rules live in one file ([`server/permissions.js`](server/permissions.js)) and every route re-checks them.
 
-## Authentication
+## Authentication and security
 
 Real accounts, deliberately small:
 
 - **Passwords** are hashed with scrypt (salted, Node's built-in `crypto`, constant-time comparison). Length 8 to 128. Wrong-email and wrong-password answer identically and take the same time.
-- **Sessions** are signed bearer tokens (HMAC-SHA256) that expire after 7 days. Forged, altered, expired or legacy-format tokens are rejected, and a token for a deleted user stops working.
+- **Sessions** are signed tokens (HMAC-SHA256, 7 days) kept in an **HttpOnly, SameSite=Strict, Secure (on HTTPS)** cookie, with the `__Host-` prefix on HTTPS. Page scripts cannot read it (XSS cannot steal the session), the browser does not send it on cross-site requests (CSRF), and the token is never in a response body or in `localStorage`. Forged, altered, expired or old-format tokens are rejected; a token for a deleted user stops working; `POST /api/auth/logout` clears the cookie.
+- **CSRF, second layer:** every state-changing request must come from this site: its `Origin` has to equal the server's own origin (otherwise 403), or `Sec-Fetch-Site` has to say same-origin. No CORS headers are sent.
+- **SQL injection:** every query is parameterised (`$1`, `$2`, ...), so values never become SQL text. `test/security.test.js` throws hostile payloads at every input and also fails if any SQL template literal interpolates a value.
 - **Lockout:** 5 wrong passwords within 15 minutes lock that account for 5 minutes. This stops password guessing but means someone can lock a known email out; there is no per-IP limit because that needs shared state a free deployment lacks.
 - **Not built:** email verification, password reset, MFA. The sign-up form says so and asks people not to reuse a real password.
 - **Upgrade safe:** the schema is a list of idempotent statements run on every start, so a database from the earlier release is upgraded in place (new columns, `manager` role, audit table, row level security) with every row kept; the existing demo users are flagged as demo accounts.
@@ -145,22 +147,26 @@ Security notes for Supabase: the tables are created with **row level security en
 
 Any container host also works with the included [`Dockerfile`](Dockerfile), and without `DATABASE_URL` the long-running server (`npm start`) falls back to embedded PGlite.
 
-> **Verification note.** Verified locally: the full SQL and API against PostgreSQL (embedded PGlite); the **real `pg` driver over the Postgres wire protocol** and the **Vercel handler** (`test/pg-driver.test.js`); an upgrade of a database made by the previous release (`test/migration.test.js`); and a production-only dependency install. The deployed Supabase + Vercel path was exercised end to end for the previous release (sign-in, edit, share, revoke, stale-save 409, permission errors); the accounts, manager role and expiry changes should be re-checked live after the next deploy.
+> **Verification note.** Verified locally: the full SQL and API against PostgreSQL (embedded PGlite); the **real `pg` driver over the Postgres wire protocol** and the **Vercel handler** (`test/pg-driver.test.js`); an upgrade of a database made by the previous release (`test/migration.test.js`); and a production-only dependency install. The deployed Supabase + Vercel path was exercised end to end for the previous release (sign-in, edit, share, revoke, stale-save 409, permission errors); the accounts, manager role and expiry release was then checked live (15 of 15 API checks). The cookie-session, CSRF and layered-architecture release was verified locally (60 tests and a real-browser sign-in, reload, edit and sign-out run) and should be re-checked live after it is deployed.
 
 ## Project layout
 
 ```
 server/
-  index.js      entry: config, DB, seed, listen
-  app.js        routes + access control (getAccess is the single source of truth for permissions)
-  db.js         PGlite or pg behind one query() interface, schema
-  auth.js       accounts: register / login / demo entry, expiring signed tokens, lockout
-  passwords.js  scrypt hashing (salted, constant-time compare)
-  permissions.js the role x action matrix and the escalation rules (pure, no I/O)
-  errors.js     HttpError
-  importer.js   .txt / .md / .docx -> HTML
-  sanitize.js   HTML allow-list (same elements the editor can produce)
-  seed.js       demo users and documents (idempotent)
+  index.js        local entry: config, DB, seed, listen
+  app.js          composition root: builds repositories -> services -> routes and wires middleware
+  routes/         HTTP adapters only (parse, call a service, serialise): auth, documents, sharing, system
+  services/       use cases and rules, no Express: auth, access, documents, sharing
+  repositories/   all SQL, parameterised: users, documents, shares
+  http/           session cookie, security headers + CSRF origin check, error handler, serializers
+  tokens.js       sign / verify the session token
+  permissions.js  the role x action matrix and escalation rules (pure, no I/O)
+  passwords.js    scrypt hashing (salted, constant-time compare)
+  db.js           PGlite or pg behind one query() interface, schema
+  importer.js     .txt / .md / .docx -> HTML (one converter per type)
+  sanitize.js     HTML allow-list (same elements the editor can produce)
+  seed.js         demo users and documents (idempotent)
+  errors.js       HttpError
 api/index.js    Vercel serverless entry: the same Express app, lazily initialised
 vercel.json     build output, /api rewrite, security headers
 client/src/
@@ -173,26 +179,28 @@ client/src/
   fonts.css, styles.css        self-hosted fonts and the whole stylesheet (design tokens in :root)
 docs/design/DESIGN_PROMPT.md   the design-system and per-screen prompts the mockups came from
 docs/screenshots/              screenshots taken from the running app
-test/api.test.js               10 API tests (in-memory Postgres)
-test/pg-driver.test.js         4 tests: real pg driver + Vercel handler over the Postgres wire protocol
+test/                          60 tests in 8 files: api, roles, permissions, auth, security, migration,
+                               pg-driver (real pg driver + Vercel handler), vercel-loader; helpers/ holds a cookie-aware client
 samples/                       files to try the import with
 ```
 
 ## API summary
 
-All routes except login need `Authorization: Bearer <token>`.
+Sign-in sets the session cookie; every route except health, config and sign-in/sign-up needs it. State-changing requests must be same-origin.
 
 | Method and path | Purpose |
 |---|---|
-| `POST /api/auth/login` · `GET /api/auth/users` | demo sign-in |
+| `POST /api/auth/register` · `/login` · `/logout` | create account, sign in (sets the cookie), sign out (clears it) |
+| `GET /api/me` · `GET /api/auth/users` · `POST /api/auth/demo` | current user; demo accounts and one-click entry |
 | `GET /api/documents` | `{ owned, shared }` for the current user |
 | `POST /api/documents` | create |
 | `POST /api/documents/import` | multipart `file` → new document |
 | `GET /api/documents/:id` | document + role (+ share list for the owner) |
 | `PATCH /api/documents/:id` | rename / edit; needs `version`; 409 when stale; 403 for viewers |
 | `DELETE /api/documents/:id` | owner only |
-| `POST /api/documents/:id/shares` | owner: grant or change `{ email, role }` |
-| `DELETE /api/documents/:id/shares/:userId` | owner: revoke |
+| `GET /api/documents/:id/sharing` | owner/manager: people and activity log |
+| `POST /api/documents/:id/shares` | owner/manager: grant or change `{ email, role, expiresInDays? }` |
+| `DELETE /api/documents/:id/shares/:userId` | owner/manager: revoke |
 
 ## Known limits (deliberate; see ARCHITECTURE.md)
 

@@ -32,10 +32,10 @@ const PRIVATE = `
 export async function seedIfEmpty(db) {
   // Databases created before accounts existed already hold these users but not the demo flag. Flag them
   // (only while they still have no password, so a real account can never be mistaken for a demo one).
-  const ids = DEMO_USERS.map((u) => u.id);
+  // One array parameter (= any($1)), so no SQL text is ever built from values.
   await db.query(
-    `update users set is_demo = true where not is_demo and password_hash is null and id in (${ids.map((_, i) => `$${i + 1}`).join(', ')})`,
-    ids,
+    'update users set is_demo = true where not is_demo and password_hash is null and id = any($1::text[])',
+    [DEMO_USERS.map((u) => u.id)],
   );
 
   const { rows } = await db.query('select count(*)::int as n from users');

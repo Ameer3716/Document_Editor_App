@@ -59,7 +59,7 @@ export default function Login({ onSignedIn }) {
     setError('');
     try {
       const r = await action();
-      onSignedIn(r.token, r.user);
+      onSignedIn(r.user);
     } catch (e) {
       setError(e.message);
       setBusy(false);

@@ -9,19 +9,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { createDb, poolConfig } from '../server/db.js';
 import { seedIfEmpty } from '../server/seed.js';
+import { send } from './helpers/client.js';
 
 let lite, socketServer, url, apiServer, base;
 let handler;
 
-const call = async (method, path, { token, json } = {}) => {
-  const res = await fetch(base + path, {
-    method,
-    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(json && { 'content-type': 'application/json' }) },
-    body: json && JSON.stringify(json),
-  });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-};
+const call = (method, path, opts) => send(base, method, path, opts);
 
 before(async () => {
   lite = new PGlite();
@@ -91,7 +84,7 @@ test('Vercel handler on the real pg driver: sign in, edit, share, permissions', 
   process.env.DATABASE_URL = url;
   process.env.SESSION_SECRET = 'test-secret';
 
-  const login = async (name) => (await call('POST', '/api/auth/demo', { json: { email: `${name}@example.com` } })).body.token;
+  const login = async (name) => (await call('POST', '/api/auth/demo', { json: { email: `${name}@example.com` } })).cookie;
   const [alice, bob, carol] = await Promise.all([login('alice'), login('bob'), login('carol')]);
   assert.ok(alice && bob && carol);
 
@@ -131,7 +124,7 @@ test('Vercel handler on the real pg driver: accounts, manager role, expiry, audi
   assert.equal(reg.status, 201);
   const login = await call('POST', '/api/auth/login', { json: { email: 'pat@example.org', password: 'a-decent-password' } });
   assert.equal(login.status, 200);
-  const pat = login.body.token;
+  const pat = login.cookie;
   assert.equal((await call('GET', '/api/me', { token: pat })).body.user.name, 'Pat Pg');
 
   // Lockout counters use parameterised intervals: make sure the driver accepts them.
@@ -139,8 +132,8 @@ test('Vercel handler on the real pg driver: accounts, manager role, expiry, audi
   const locked = await call('POST', '/api/auth/login', { json: { email: 'pat@example.org', password: 'a-decent-password' } });
   assert.equal(locked.status, 429);
 
-  const alice = (await call('POST', '/api/auth/demo', { json: { email: 'alice@example.com' } })).body.token;
-  const bob = (await call('POST', '/api/auth/demo', { json: { email: 'bob@example.com' } })).body.token;
+  const alice = (await call('POST', '/api/auth/demo', { json: { email: 'alice@example.com' } })).cookie;
+  const bob = (await call('POST', '/api/auth/demo', { json: { email: 'bob@example.com' } })).cookie;
   const doc = (await call('POST', '/api/documents', { token: alice, json: { title: 'Roles over pg' } })).body.document;
 
   // Manager role + expiry (make_interval with a bound parameter) + audit rows (bigint ids come back as strings).

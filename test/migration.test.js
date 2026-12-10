@@ -11,6 +11,7 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { createDb } from '../server/db.js';
 import { createApp } from '../server/app.js';
 import { seedIfEmpty } from '../server/seed.js';
+import { send } from './helpers/client.js';
 
 const OLD_SCHEMA = [
   `create table if not exists users (id text primary key, email text unique not null, name text not null)`,
@@ -185,20 +186,12 @@ test('the app works on the upgraded database: old shares still grant access, new
     const s = app.listen(0, () => resolve(s));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, path, { token, json } = {}) => {
-    const res = await fetch(base + path, {
-      method,
-      headers: { ...(token && { authorization: `Bearer ${token}` }), ...(json && { 'content-type': 'application/json' }) },
-      body: json && JSON.stringify(json),
-    });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null };
-  };
+  const call = (method, path, opts) => send(base, method, path, opts);
   try {
     const list = await call('GET', '/api/auth/users');
     assert.deepEqual(list.body.users.map((u) => u.id), ['u-alice', 'u-bob', 'u-carol'], 'zed is not a demo account');
     const [alice, bob, carol] = await Promise.all(
-      ['alice', 'bob', 'carol'].map(async (n) => (await call('POST', '/api/auth/demo', { json: { email: `${n}@example.com` } })).body.token),
+      ['alice', 'bob', 'carol'].map(async (n) => (await call('POST', '/api/auth/demo', { json: { email: `${n}@example.com` } })).cookie),
     );
     // Old shares keep working under the new rules.
     const asBob = (await call('GET', '/api/documents/d-welcome', { token: bob })).body.document;
@@ -217,7 +210,7 @@ test('the app works on the upgraded database: old shares still grant access, new
     const reg = await call('POST', '/api/auth/register', { json: { name: 'New Person', email: 'new@example.org', password: 'a-decent-password' } });
     assert.equal(reg.status, 201);
     assert.equal((await call('POST', '/api/documents/d-welcome/shares', { token: alice, json: { email: 'new@example.org', role: 'viewer' } })).status, 201);
-    assert.equal((await call('GET', '/api/documents/d-welcome', { token: reg.body.token })).body.document.role, 'viewer');
+    assert.equal((await call('GET', '/api/documents/d-welcome', { token: reg.cookie })).body.document.role, 'viewer');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await db.close();

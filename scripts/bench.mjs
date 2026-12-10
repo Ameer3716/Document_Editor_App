@@ -11,7 +11,13 @@ const SECONDS = Number(process.argv[3] ?? 4);
 const CONC = Number(process.argv[4] ?? 8);
 const j = { 'content-type': 'application/json' };
 
-const demo = async (n) => (await (await fetch(BASE + '/api/auth/demo', { method: 'POST', headers: j, body: JSON.stringify({ email: n + '@example.com' }) })).json()).token;
+// Sessions are an HttpOnly cookie: keep the "name=value" pair from Set-Cookie and send it back, plus the
+// Origin a browser would send on state-changing requests.
+const ORIGIN = new URL(BASE).origin;
+const demo = async (n) => {
+  const res = await fetch(BASE + '/api/auth/demo', { method: 'POST', headers: { ...j, origin: ORIGIN }, body: JSON.stringify({ email: n + '@example.com' }) });
+  return res.headers.getSetCookie()[0].split(';')[0];
+};
 const pct = (a, p) => a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor((p / 100) * a.length))];
 
 async function run(name, makeCall, workers = CONC, seconds = SECONDS) {
@@ -33,7 +39,7 @@ async function run(name, makeCall, workers = CONC, seconds = SECONDS) {
 }
 
 const alice = await demo('alice');
-const auth = { authorization: 'Bearer ' + alice, ...j };
+const auth = { cookie: alice, origin: ORIGIN, ...j };
 const docs = [];
 for (let i = 0; i < CONC; i++) docs.push((await (await fetch(BASE + '/api/documents', { method: 'POST', headers: auth, body: '{}' })).json()).document);
 

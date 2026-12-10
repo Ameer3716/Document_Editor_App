@@ -5,20 +5,13 @@ import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { createDb } from '../server/db.js';
 import { seedIfEmpty } from '../server/seed.js';
+import { send } from './helpers/client.js';
 
 let db, server, base;
 const tok = {};
 const email = (name) => (['alice', 'bob', 'carol'].includes(name) ? `${name}@example.com` : `${name}@example.org`);
 
-async function http(method, path, { token, json } = {}) {
-  const res = await fetch(base + path, {
-    method,
-    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(json !== undefined && { 'content-type': 'application/json' }) },
-    body: json !== undefined ? JSON.stringify(json) : undefined,
-  });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-}
+const http = (method, path, opts) => send(base, method, path, opts);
 const as = (name) => ({
   get: (p) => http('GET', p, { token: tok[name] }),
   post: (p, json) => http('POST', p, { token: tok[name], json }),
@@ -38,12 +31,12 @@ before(async () => {
   });
   base = `http://127.0.0.1:${server.address().port}`;
   for (const name of ['alice', 'bob', 'carol']) {
-    tok[name] = (await http('POST', '/api/auth/demo', { json: { email: email(name) } })).body.token;
+    tok[name] = (await http('POST', '/api/auth/demo', { json: { email: email(name) } })).cookie;
   }
   for (const name of ['dana', 'eli', 'frank']) {
     const r = await http('POST', '/api/auth/register', { json: { name: name[0].toUpperCase() + name.slice(1), email: email(name), password: 'a-decent-password' } });
     assert.equal(r.status, 201);
-    tok[name] = r.body.token;
+    tok[name] = r.cookie;
   }
 });
 

@@ -45,7 +45,7 @@ share_events (document → documents, actor → users, target → users, action 
 
 ### Access control
 
-`getAccess(docId, userId)` is one SQL join returning the document plus the caller's role (`owner`, `manager`, `editor`, `viewer`) or nothing; a share whose `expires_at` has passed is simply not joined, so expired access *is* no access. What each role may do lives in `server/permissions.js` (pure functions, exhaustively tested) and every route asks it.
+`access.find(docId, userId)` (`services/access.js`, backed by one query in `repositories/documents.js`) is one SQL join returning the document plus the caller's role (`owner`, `manager`, `editor`, `viewer`) or nothing; a share whose `expires_at` has passed is simply not joined, so expired access *is* no access. What each role may do lives in `server/permissions.js` (pure functions, exhaustively tested) and every route asks it.
 
 | Action | owner | manager | editor | viewer | no access |
 |---|---|---|---|---|---|
@@ -95,12 +95,17 @@ The same Express app runs in two ways: as a long-running server (`server/index.j
 - **Pool `error` listener.** Poolers drop idle connections; an unhandled pool error would otherwise crash the instance.
 - **Static client on Vercel's CDN**, API under `/api/*` via one rewrite. Upload size stays below Vercel's 4.5 MB request cap (the app limit is 2 MB).
 
+### Code structure
+
+`routes` (HTTP only) -> `services` (use cases and rules, no Express) -> `repositories` (all SQL) -> `db`, wired in one composition root (`app.js`). Each layer gets its collaborators as arguments, so a service can be tested with a fake repository and the database driver can change without touching a route. Patterns in use: Repository, Service layer, dependency injection with a composition root, Strategy (one converter per import type, one `query()` adapter for pg and PGlite), Policy (`permissions.js`), DTO mappers (`http/serializers.js`) and middleware chains (security headers, origin check, error handler).
+
 ### Authentication
 
-Real email + password accounts, kept deliberately small (`server/auth.js`, `server/passwords.js`):
+Real email + password accounts, kept deliberately small (`services/auth.js`, `tokens.js`, `passwords.js`, `http/session.js`):
 
 - scrypt password hashes (salted, constant-time compare); identical timing and message for unknown email and wrong password.
-- Bearer tokens carry `{sub, iat, exp}`, signed with HMAC-SHA256, 7-day expiry, constant-time verification. Stateless, so they work on serverless. Cost: no server-side logout/revocation before expiry.
+- Session tokens carry `{sub, iat, exp}`, signed with HMAC-SHA256, 7-day expiry, constant-time verification. Stateless, so they work on serverless. They travel only in an **HttpOnly, SameSite=Strict, Secure** cookie (`__Host-` prefixed on HTTPS), never in a response body or `localStorage`, so XSS cannot read them and other sites cannot make the browser send them. Defence in depth against CSRF: state-changing requests must carry a same-origin `Origin` (or `Sec-Fetch-Site: same-origin`). Cost: logout clears the cookie but a copied token stays valid until expiry (no server-side revocation list).
+- All SQL is parameterised and lives in `repositories/`; a test fails if any SQL string is built from a value.
 - 5 failures in 15 minutes lock an account for 5 minutes (returns 429). Trade-off: a known email can be locked out by someone else; there is no per-IP limit (needs shared state).
 - Demo accounts (`is_demo`, no password) can be entered with one click via `POST /auth/demo`, which can only ever sign in those users and can be switched off. The password form can never sign in to them.
 - Not built: email verification, password reset, MFA (all need email delivery).

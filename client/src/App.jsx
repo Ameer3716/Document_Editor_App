@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, getToken, setToken, setUnauthorizedHandler } from './api.js';
+import { api, setUnauthorizedHandler } from './api.js';
 import Login from './components/Login.jsx';
 import DocList from './components/DocList.jsx';
 import Editor from './components/Editor.jsx';
@@ -12,38 +12,38 @@ function parseRoute() {
 
 export default function App() {
   const [user, setUser] = useState(null);
-  const [booting, setBooting] = useState(Boolean(getToken()));
+  const [booting, setBooting] = useState(true); // asking the server whether the cookie is still a valid session
   const [route, setRoute] = useState(parseRoute);
 
-  const signOut = useCallback(() => {
-    setToken(null);
+  // The session ended (expired, or the account is gone): just return to the sign-in screen.
+  const endSession = useCallback(() => {
     setUser(null);
     window.location.hash = '#/';
   }, []);
 
+  // The user chose to sign out: also ask the server to clear the cookie (JavaScript cannot, it is HttpOnly).
+  const signOut = useCallback(() => {
+    api.logout().catch(() => {});
+    endSession();
+  }, [endSession]);
+
   useEffect(() => {
-    setUnauthorizedHandler(signOut);
+    setUnauthorizedHandler(endSession);
     const onHash = () => setRoute(parseRoute());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, [signOut]);
+  }, [endSession]);
 
   useEffect(() => {
-    if (!getToken()) return;
     api
       .me()
       .then((r) => setUser(r.user))
-      .catch(() => setToken(null))
+      .catch(() => {}) // no valid cookie: show the sign-in screen
       .finally(() => setBooting(false));
   }, []);
 
-  const signIn = (token, u) => {
-    setToken(token);
-    setUser(u);
-  };
-
   if (booting) return <div className="center muted">Loading…</div>;
-  if (!user) return <Login onSignedIn={signIn} />;
+  if (!user) return <Login onSignedIn={setUser} />;
 
   const go = (hash) => (window.location.hash = hash);
 

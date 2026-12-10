@@ -1,11 +1,13 @@
 // File upload -> new editable document.
 // Supported: .txt, .md/.markdown, .docx.   Legacy .doc is NOT supported (stated in the UI and README).
+//
+// Strategy pattern: each file type is one entry in IMPORTERS (extension -> converter to HTML).
+// Supporting a new format means adding one entry; importFile() and its callers do not change.
 import path from 'node:path';
 import mammoth from 'mammoth';
 import { marked } from 'marked';
 import { sanitizeContent, cleanTitle } from './sanitize.js';
 
-export const SUPPORTED_EXTENSIONS = ['.txt', '.md', '.markdown', '.docx'];
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
 
 export class ImportError extends Error {
@@ -29,13 +31,25 @@ function textToHtml(text) {
     .join('');
 }
 
+const markdownToHtml = (buffer) => marked.parse(buffer.toString('utf8'), { gfm: true });
+
+const IMPORTERS = new Map([
+  ['.txt', (buffer) => textToHtml(buffer.toString('utf8'))],
+  ['.md', markdownToHtml],
+  ['.markdown', markdownToHtml],
+  ['.docx', async (buffer) => (await mammoth.convertToHtml({ buffer })).value],
+]);
+
+export const SUPPORTED_EXTENSIONS = [...IMPORTERS.keys()];
+
 /**
  * @param {{ originalname: string, buffer: Buffer }} file
  * @returns {Promise<{ title: string, content: string }>}
  */
 export async function importFile(file) {
   const ext = path.extname(file.originalname || '').toLowerCase();
-  if (!SUPPORTED_EXTENSIONS.includes(ext)) {
+  const convert = IMPORTERS.get(ext);
+  if (!convert) {
     throw new ImportError(
       `Unsupported file type "${ext || 'unknown'}". Supported: ${SUPPORTED_EXTENSIONS.join(', ')}.`,
       415,
@@ -45,13 +59,7 @@ export async function importFile(file) {
 
   let html;
   try {
-    if (ext === '.docx') {
-      html = (await mammoth.convertToHtml({ buffer: file.buffer })).value;
-    } else if (ext === '.txt') {
-      html = textToHtml(file.buffer.toString('utf8'));
-    } else {
-      html = await marked.parse(file.buffer.toString('utf8'), { gfm: true });
-    }
+    html = await convert(file.buffer);
   } catch {
     throw new ImportError('That file could not be read. Is it a valid, un-encrypted file?', 422);
   }

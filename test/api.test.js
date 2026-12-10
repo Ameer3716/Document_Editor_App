@@ -4,23 +4,12 @@ import JSZip from 'jszip';
 import { createApp } from '../server/app.js';
 import { createDb } from '../server/db.js';
 import { seedIfEmpty } from '../server/seed.js';
+import { send } from './helpers/client.js';
 
 let db, server, base;
 const tokens = {};
 
-async function http(method, path, { token, json, form } = {}) {
-  const headers = {};
-  let body;
-  if (token) headers.authorization = `Bearer ${token}`;
-  if (json !== undefined) {
-    headers['content-type'] = 'application/json';
-    body = JSON.stringify(json);
-  }
-  if (form) body = form;
-  const res = await fetch(base + path, { method, headers, body });
-  const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
-}
+const http = (method, path, opts) => send(base, method, path, opts);
 
 const asUser = (name) => ({
   get: (p) => http('GET', p, { token: tokens[name] }),
@@ -45,7 +34,7 @@ before(async () => {
   for (const name of ['alice', 'bob', 'carol']) {
     const r = await http('POST', '/api/auth/demo', { json: { email: `${name}@example.com` } });
     assert.equal(r.status, 200);
-    tokens[name] = r.body.token;
+    tokens[name] = r.cookie;
   }
 });
 
@@ -54,9 +43,9 @@ after(async () => {
   await db.close();
 });
 
-test('requests without a valid token are rejected', async () => {
+test('requests without a valid session are rejected', async () => {
   assert.equal((await http('GET', '/api/documents')).status, 401);
-  assert.equal((await http('GET', '/api/documents', { token: 'u-alice.forged' })).status, 401);
+  assert.equal((await http('GET', '/api/documents', { token: 'cd_session=u-alice.forged' })).status, 401);
 });
 
 test('create, rename, edit, and reopen a document keeps formatting', async () => {
@@ -212,7 +201,7 @@ test('file upload: rejects unsupported, empty, oversized and corrupt files with 
 test('malformed requests get helpful errors, not stack traces', async () => {
   const res = await fetch(`${base}/api/documents`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${tokens.alice}`, 'content-type': 'application/json' },
+    headers: { cookie: tokens.alice, origin: base, 'content-type': 'application/json' },
     body: '{not json',
   });
   assert.equal(res.status, 400);

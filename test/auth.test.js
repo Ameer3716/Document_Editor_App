@@ -3,10 +3,12 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { createApp } from '../server/app.js';
-import { createAuth, TOKEN_TTL_SECONDS, MAX_FAILED_LOGINS } from '../server/auth.js';
+import { createTokens, TOKEN_TTL_SECONDS } from '../server/tokens.js';
+import { MAX_FAILED_LOGINS } from '../server/services/auth.js';
 import { createDb } from '../server/db.js';
 import { hashPassword, verifyPassword } from '../server/passwords.js';
 import { seedIfEmpty } from '../server/seed.js';
+import { send } from './helpers/client.js';
 
 // ---- password hashing -----------------------------------------------------------------------
 test('passwords: hashed with scrypt, salted, verifiable, and never stored in the clear', async () => {
@@ -36,30 +38,30 @@ const forge = (obj, secret = SECRET) => {
 
 test('tokens: round trip, expiry, tampering, wrong secret, legacy format', () => {
   let clock = 1_800_000_000_000; // ms
-  const auth = createAuth({ secret: SECRET, db: {}, now: () => clock });
-  const token = auth.issueToken('u-123');
-  assert.equal(auth.verifyToken(token), 'u-123');
+  const auth = createTokens({ secret: SECRET, now: () => clock });
+  const token = auth.issue('u-123');
+  assert.equal(auth.verify(token), 'u-123');
 
   clock += (TOKEN_TTL_SECONDS - 1) * 1000;
-  assert.equal(auth.verifyToken(token), 'u-123', 'still valid just before it expires');
+  assert.equal(auth.verify(token), 'u-123', 'still valid just before it expires');
   clock += 2000;
-  assert.equal(auth.verifyToken(token), null, 'rejected once expired');
+  assert.equal(auth.verify(token), null, 'rejected once expired');
 
   clock = 1_800_000_000_000;
   const [v, payload, sig] = token.split('.');
   const evil = Buffer.from(JSON.stringify({ sub: 'u-alice', iat: 0, exp: 9_999_999_999 })).toString('base64url');
-  assert.equal(auth.verifyToken(`${v}.${evil}.${sig}`), null, 'payload swapped, signature kept');
-  assert.equal(auth.verifyToken(`${v}.${payload}.${sig.slice(0, -2)}AA`), null, 'signature altered');
-  assert.equal(createAuth({ secret: 'another-secret', db: {}, now: () => clock }).verifyToken(token), null, 'different secret');
+  assert.equal(auth.verify(`${v}.${evil}.${sig}`), null, 'payload swapped, signature kept');
+  assert.equal(auth.verify(`${v}.${payload}.${sig.slice(0, -2)}AA`), null, 'signature altered');
+  assert.equal(createTokens({ secret: 'another-secret', now: () => clock }).verify(token), null, 'different secret');
 
   // correctly signed but structurally wrong
-  assert.equal(auth.verifyToken(forge({ sub: 'u-1' })), null, 'no expiry');
-  assert.equal(auth.verifyToken(forge({ exp: 9_999_999_999 })), null, 'no subject');
-  assert.equal(auth.verifyToken(forge({ sub: 42, exp: 9_999_999_999 })), null, 'subject not a string');
-  assert.equal(auth.verifyToken(forge({ sub: 'u-1', exp: 9_999_999_999 })), 'u-1', 'sanity: a well-formed forged-with-our-key token is valid');
+  assert.equal(auth.verify(forge({ sub: 'u-1' })), null, 'no expiry');
+  assert.equal(auth.verify(forge({ exp: 9_999_999_999 })), null, 'no subject');
+  assert.equal(auth.verify(forge({ sub: 42, exp: 9_999_999_999 })), null, 'subject not a string');
+  assert.equal(auth.verify(forge({ sub: 'u-1', exp: 9_999_999_999 })), 'u-1', 'sanity: a well-formed forged-with-our-key token is valid');
 
   for (const bad of [null, undefined, 42, '', 'a.b', 'a.b.c.d', 'v2.x.y', 'u-alice.signature', `${v}..${sig}`]) {
-    assert.equal(auth.verifyToken(bad), null, String(bad));
+    assert.equal(auth.verify(bad), null, String(bad));
   }
 });
 
@@ -72,15 +74,7 @@ async function start(options = {}) {
     const s = app.listen(0, () => resolve(s));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, path, { token, json } = {}) => {
-    const res = await fetch(base + path, {
-      method,
-      headers: { ...(token && { authorization: `Bearer ${token}` }), ...(json !== undefined && { 'content-type': 'application/json' }) },
-      body: json !== undefined ? JSON.stringify(json) : undefined,
-    });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null, headers: res.headers };
-  };
+  const call = (method, path, opts) => send(base, method, path, opts);
   return { db, call, close: async () => { await new Promise((r) => server.close(r)); await db.close(); } };
 }
 
@@ -101,7 +95,7 @@ test('register: creates an account that can use the API, and stores only a hash'
   assert.match(r.body.user.id, /^u-/);
   assert.equal(r.headers.get('cache-control'), 'no-store');
 
-  const me = await s.call('GET', '/api/me', { token: r.body.token });
+  const me = await s.call('GET', '/api/me', { token: r.cookie });
   assert.equal(me.status, 200);
   assert.equal(me.body.user.email, 'dana@example.org');
 
@@ -144,7 +138,7 @@ test('login: right password signs in; wrong password and unknown email are indis
   await s.call('POST', '/api/auth/register', { json: { name: 'Eli Evans', email: 'eli@example.org', password: PW } });
   const ok = await s.call('POST', '/api/auth/login', { json: { email: ' ELI@example.org ', password: PW } });
   assert.equal(ok.status, 200);
-  assert.equal((await s.call('GET', '/api/me', { token: ok.body.token })).body.user.name, 'Eli Evans');
+  assert.equal((await s.call('GET', '/api/me', { token: ok.cookie })).body.user.name, 'Eli Evans');
 
   const wrong = await s.call('POST', '/api/auth/login', { json: { email: 'eli@example.org', password: 'not-the-password' } });
   const unknown = await s.call('POST', '/api/auth/login', { json: { email: 'nobody@example.org', password: 'not-the-password' } });
@@ -191,9 +185,9 @@ test('login: old failures do not count against you (the window slides)', async (
 
 test('sessions: a token for a user that no longer exists is refused', async () => {
   const r = await s.call('POST', '/api/auth/register', { json: { name: 'Hal Hill', email: 'hal@example.org', password: PW } });
-  assert.equal((await s.call('GET', '/api/me', { token: r.body.token })).status, 200);
+  assert.equal((await s.call('GET', '/api/me', { token: r.cookie })).status, 200);
   await s.db.query("delete from users where email = 'hal@example.org'");
-  assert.equal((await s.call('GET', '/api/me', { token: r.body.token })).status, 401);
+  assert.equal((await s.call('GET', '/api/me', { token: r.cookie })).status, 401);
 });
 
 test('demo accounts: listed and enterable by one click, but only the seeded users', async () => {
@@ -203,7 +197,7 @@ test('demo accounts: listed and enterable by one click, but only the seeded user
 
   const alice = await s.call('POST', '/api/auth/demo', { json: { email: 'alice@example.com' } });
   assert.equal(alice.status, 200);
-  assert.equal((await s.call('GET', '/api/me', { token: alice.body.token })).body.user.id, 'u-alice');
+  assert.equal((await s.call('GET', '/api/me', { token: alice.cookie })).body.user.id, 'u-alice');
   assert.equal((await s.call('POST', '/api/auth/demo', { json: { email: 'dana@example.org' } })).status, 404, 'a real account cannot be entered this way');
   assert.equal((await s.call('POST', '/api/auth/demo', { json: {} })).status, 404);
 });

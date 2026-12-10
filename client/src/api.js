@@ -1,5 +1,8 @@
-// Thin fetch wrapper: attaches the session token and turns non-2xx responses into ApiError.
-const TOKEN_KEY = 'collab-docs.token';
+// Thin fetch wrapper that turns non-2xx responses into ApiError.
+//
+// The session lives in an HttpOnly, SameSite=Strict cookie set by the server. This code never sees or
+// stores the token (nothing in localStorage), so a script injected into the page cannot steal it; the
+// browser attaches the cookie to same-origin requests by itself.
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -11,13 +14,8 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn);
 
-export const getToken = () => localStorage.getItem(TOKEN_KEY);
-export const setToken = (t) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
-
 async function request(method, path, { json, form } = {}) {
   const headers = {};
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
   let body;
   if (json !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -28,7 +26,7 @@ async function request(method, path, { json, form } = {}) {
 
   let res;
   try {
-    res = await fetch(`/api${path}`, { method, headers, body });
+    res = await fetch(`/api${path}`, { method, headers, body, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
   }
@@ -41,7 +39,9 @@ async function request(method, path, { json, form } = {}) {
     /* non-JSON error body */
   }
   if (!res.ok) {
-    if (res.status === 401 && token) onUnauthorized();
+    // A 401 on a normal call means the session ended. Sign-in attempts and the start-up "who am I?" check
+    // handle their own 401.
+    if (res.status === 401 && !path.startsWith('/auth/') && path !== '/me') onUnauthorized();
     throw new ApiError(res.status, data?.error || `Request failed (${res.status}).`);
   }
   return data;
@@ -53,6 +53,7 @@ export const api = {
   register: (name, email, password) => request('POST', '/auth/register', { json: { name, email, password } }),
   login: (email, password) => request('POST', '/auth/login', { json: { email, password } }),
   demoLogin: (email) => request('POST', '/auth/demo', { json: { email } }),
+  logout: () => request('POST', '/auth/logout'),
   me: () => request('GET', '/me'),
   listDocs: () => request('GET', '/documents'),
   createDoc: () => request('POST', '/documents', { json: {} }),
