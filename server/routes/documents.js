@@ -27,6 +27,12 @@ export function createDocumentRoutes({ documents }) {
     res.status(201).json({ document: serializeDoc(doc), shares: [] });
   });
 
+  // Convert a file for insertion into a draft that is already open. Nothing is stored here.
+  router.post('/import/preview', upload.single('file'), async (req, res) => {
+    const { title, content } = await documents.previewImport(req.file);
+    res.json({ title, content });
+  });
+
   router.get('/:id', async (req, res) => {
     const { doc, shares } = await documents.get(req.user, req.params.id);
     res.json({ document: serializeDoc(doc), shares: shares.map(serializeShare) });

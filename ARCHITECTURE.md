@@ -73,7 +73,7 @@ Because stored HTML is rendered into *other users'* browsers, `sanitize-html` ru
 
 ### File import
 
-Upload → server converts to HTML → sanitized → a new document owned by the uploader. `.txt` (paragraph per blank line, HTML-escaped), `.md` via `marked`, `.docx` via `mammoth` (semantic conversion: headings, emphasis, lists). Limits and supported types are shown in the UI and enforced on the server with specific error messages. I chose "import into a new document" over "attachment" because it makes the upload part of the editing workflow instead of a side feature.
+Upload → server converts to HTML → sanitized → a new document owned by the uploader. `.txt` (paragraph per blank line, HTML-escaped), `.md` via `marked`, `.docx` via `mammoth` (semantic conversion: headings, emphasis, lists). Limits and supported types are shown in the UI and enforced on the server with specific error messages. I chose importing over "attachment" because it makes the upload part of the editing workflow instead of a side feature. Two entry points share the same converters: the document list creates a *new* document, and the editor's **Import file** button inserts the converted content at the cursor of an *existing* draft. The second one is deliberately stateless on the server (`POST /documents/import/preview` converts and sanitizes, stores nothing): the editor inserts the HTML as a normal edit, so permissions (only editable documents show the button), autosave, undo and the version check come for free instead of a second write path.
 
 ### Database choice
 
@@ -123,12 +123,12 @@ Real email + password accounts, kept deliberately small (`services/auth.js`, `to
 
 ## Deliberately not built
 
-Live cursors/presence, comments and suggestions, version history, export to PDF/Markdown, importing *into* an existing draft, email verification / password reset / MFA, email invites, per-IP rate limiting, ownership transfer, image/table import from Word.
+Live cursors/presence, comments and suggestions, version history, export to PDF/Markdown, email verification / password reset / MFA, email invites, per-IP rate limiting, ownership transfer, image/table import from Word.
 
 ## What I would build next with another 2 to 4 hours
 
 1. **Version history** (rows in a `document_versions` table written on save, with a restore button), the natural payoff of the existing version counter.
 2. **Presence** ("Bob is editing") over a small WebSocket or SSE channel, replacing polling and shrinking the conflict window.
-3. **Export to Markdown/PDF** and **import into an existing document**.
+3. **Export to Markdown/PDF**.
 4. **Real authentication** and invite-by-email, plus login rate limiting.
 5. Code-split the editor and add an end-to-end browser test (Playwright) for the share flow on top of the API tests.

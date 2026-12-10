@@ -5,7 +5,7 @@ import { api } from '../api.js';
 import Header from './Header.jsx';
 import ShareDialog from './ShareDialog.jsx';
 import {
-  ArrowLeft, Bold, ChevronDown, CircleCheck, Italic, List, ListOrdered, Lock, Redo, TriangleAlert, Underline, Undo, Users,
+  ArrowLeft, Bold, ChevronDown, CircleCheck, Italic, List, ListOrdered, Lock, Redo, TriangleAlert, Underline, Undo, Upload, Users,
 } from './Icons.jsx';
 import { ROLE_LABEL, timeLeft } from '../roles.js';
 
@@ -411,6 +411,63 @@ function Btn({ label, title, active, disabled, onClick, children }) {
   );
 }
 
+// "Import file": converts a .txt / .md / .docx on the server and inserts it at the cursor of this draft.
+// Nothing is saved by the upload itself; the insertion is an ordinary edit, so autosave, undo and the
+// version check handle it. The toolbar is only shown to people who may edit.
+const FALLBACK_UPLOADS = ['.txt', '.md', '.markdown', '.docx'];
+
+function ImportFile({ editor }) {
+  const input = useRef(null);
+  const [config, setConfig] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.config().then(setConfig).catch(() => {});
+  }, []);
+
+  const types = config?.supportedUploads ?? FALLBACK_UPLOADS;
+  const maxBytes = config?.maxUploadBytes ?? 2 * 1024 * 1024;
+  const shown = types.filter((t) => t !== '.markdown').join(', ');
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // lets the same file be chosen again
+    if (!file) return;
+    setError('');
+    if (file.size > maxBytes) {
+      setError(`File is too large (max ${maxBytes / 1024 / 1024} MB).`);
+      return;
+    }
+    setBusy(true);
+    try {
+      const { content } = await api.importPreview(file);
+      editor.chain().focus().insertContent(content).run();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="tool with-text"
+        title={`Insert a file at the cursor (${shown}, max ${maxBytes / 1024 / 1024} MB)`}
+        disabled={busy}
+        onMouseDown={keepFocus}
+        onClick={() => input.current?.click()}
+      >
+        <Upload size={16} /> <span>{busy ? 'Importing…' : 'Import file'}</span>
+      </button>
+      <input ref={input} type="file" accept={types.join(',')} hidden onChange={pick} aria-label="Import file into this document" />
+      {error && <span className="toolbar-note" role="alert">{error}</span>}
+    </>
+  );
+}
+
 function Toolbar({ editor }) {
   const block = [1, 2, 3].find((level) => editor.isActive('heading', { level }));
   const setBlock = (e) => {
@@ -441,6 +498,8 @@ function Toolbar({ editor }) {
       <span className="sep" />
       <Btn label="Bulleted list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></Btn>
       <Btn label="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></Btn>
+      <span className="sep" />
+      <ImportFile editor={editor} />
     </div>
   );
 }

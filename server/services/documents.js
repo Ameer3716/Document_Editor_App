@@ -9,6 +9,11 @@ import { importFile } from '../importer.js';
 
 /** `importer` is injectable (Strategy): tests or a future format can swap it without touching this file. */
 export function createDocumentService({ documents, shares, access, importer = importFile, newId = () => crypto.randomUUID() }) {
+  async function convertUpload(file) {
+    if (!file) throw new HttpError(400, 'Choose a file to upload.');
+    return importer(file); // { title, content }, content already sanitized
+  }
+
   async function insert(user, title, content) {
     const id = newId();
     await documents.insert({ id, ownerId: user.id, title, content });
@@ -21,10 +26,16 @@ export function createDocumentService({ documents, shares, access, importer = im
     create: (user, { title, content } = {}) => insert(user, cleanTitle(title), sanitizeContent(content)),
 
     async importFile(user, file) {
-      if (!file) throw new HttpError(400, 'Choose a file to upload.');
-      const { title, content } = await importer(file);
+      const { title, content } = await convertUpload(file);
       return insert(user, title, content);
     },
+
+    /**
+     * Convert an uploaded file to sanitized HTML and return it without saving anything. The editor inserts
+     * it at the cursor of an existing draft, so the normal autosave, version check and edit permission
+     * (the editor is only editable for people who may edit) apply to the result like to any typing.
+     */
+    previewImport: (file) => convertUpload(file),
 
     /** The document and, for people who may manage sharing, the list of who else has access. */
     async get(user, id) {

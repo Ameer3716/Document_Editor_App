@@ -35,13 +35,13 @@ Create your own account on the sign-in screen (email + password), or use a **one
 1. Sign in as **Alice**, open *Welcome to Collab Docs*, press **Share**: change a role, set an expiry, add or remove people, open **Activity**.
 2. Sign in as **Bob** (can edit, no Share button), then **Carol** (read-only, no toolbar).
 3. **Optional feature, role-based sharing:** register a second account, then as Alice share a document with it as **Manager** for 7 days. That account can edit and share, but only hand out *Can edit* / *View only*; it cannot touch the owner or other managers; every change shows in Activity.
-4. **Import file** on the document list with a file from `samples/` (`.md`, `.txt`, `.docx`).
+4. **Import file** on the document list with a file from `samples/` (`.md`, `.txt`, `.docx`) creates a new document; **Import file** in an open document's toolbar inserts a file at the cursor of that draft.
 
 Run locally (Node 20+, no database or account needed; details in `README.md`):
 
 ```bash
 npm install && npm run build && npm start     # http://localhost:3001, embedded Postgres, auto-seeded
-npm test                                      # 60 tests, about 15 s
+npm test                                      # 61 tests, about 15 s
 ```
 
 ---
@@ -54,14 +54,14 @@ npm test                                      # 60 tests, about 15 s
 |---|---|---|---|
 | R1 | Create, rename, edit, save and reopen a document | Done | `routes/documents.js`, `services/documents.js`, `Editor.jsx` (autosave) |
 | R1a | Rich text: bold, italic, underline, headings, bulleted and numbered lists | Done | TipTap toolbar; same elements allowed by `sanitize.js` |
-| R2 | File upload that is product-relevant; limit types and say so in UI and README | Done | `.txt`, `.md`, `.docx` become a new editable document (2 MB); the import button lists the types; README states them |
+| R2 | File upload that is product-relevant; limit types and say so in UI and README | Done, with two of the brief's three example behaviours | `.txt`, `.md`, `.docx` (2 MB) become a **new editable document**, and can also be **imported into an existing draft** at the cursor; the UI hint and the button tooltip list the types; README states them |
 | R3 | Sharing: a document owner, a way to grant another user access, owned vs shared visibly distinct | Done | one owner per document, share dialog, separate "My documents" and "Shared with me" lists, with role badges |
 | R3a | Seeded or lightweight users so reviewers can test sharing | Done | 3 demo accounts + real sign-up |
 | R4 | Persistence: documents survive refresh, formatting preserved, shared access demonstrable | Done | PostgreSQL; content stored as sanitized HTML |
 | R5a | Clear setup and run instructions | Done | `README.md` |
 | R5b | A working deployment reviewers can access | Done | live URL above |
 | R5c | Basic validation and error handling | Done | every route validates input; one error handler returns clean JSON |
-| R5d | At least one meaningful automated test | Done | 60 tests, `npm test` |
+| R5d | At least one meaningful automated test | Done | 61 tests, `npm test` |
 | R5e | Short architecture note (what was prioritised and why) | Done | `ARCHITECTURE.md` |
 | R6 | AI workflow note: tools used, where AI sped things up, what was changed or rejected, how it was verified | Done | `AI_WORKFLOW.md` |
 | R7 | 3-5 minute walkthrough video | **To record** | link goes in the placeholder above and in `VIDEO_URL.txt` |
@@ -97,7 +97,7 @@ collab-docs/
 |-- api/index.js               Vercel serverless entry: lazy init of db + app
 |-- server/                    Express API, layered (details below)
 |-- client/src/                React + TipTap UI (Vite)
-|-- test/                      60 automated tests (node:test), helpers/client.js is a cookie-aware client
+|-- test/                      61 automated tests (node:test), helpers/client.js is a cookie-aware client
 |-- samples/                   .md, .txt, .docx files to try the import
 |-- scripts/bench.mjs          load script behind the numbers in section 8
 `-- docs/
@@ -147,7 +147,7 @@ collab-docs/
 | All routes | **Reliability and error handling** | validation per route; one error handler; unexpected errors become a generic 500 with details only in the log | `api.test.js` malformed-request test |
 | Deployment (R5b) | **Scalability and operability** | stateless function (any instance serves any request), one pooled connection per instance, region next to the database | `pg-driver.test.js` Vercel handler test |
 | Deployment (R5b) | **Cost** | runs free for review; estimate for real use in section 8 | section 8 |
-| Whole code base | **Maintainability and testability** | four layers with injected dependencies, one rule per file, 60 tests | section 5.3 |
+| Whole code base | **Maintainability and testability** | four layers with injected dependencies, one rule per file, 61 tests | section 5.3 |
 | Whole code base | **Supply-chain safety** | patched `sanitize-html` pinned, parser override, a test that loads the server the way Vercel's loader does | `vercel-loader.test.js` |
 
 ---
@@ -220,7 +220,8 @@ app.js builds every object once and passes each one what it needs.
 | `GET /api/me` | current user | 200 | 401 |
 | `GET /api/documents` | `{owned, shared}` with role, permissions, shareCount | 200 | |
 | `POST /api/documents` | create | 201 | |
-| `POST /api/documents/import` | multipart `file` | 201 | 400 empty, 413, 415, 422 |
+| `POST /api/documents/import` | multipart `file`, creates a document | 201 | 400 empty, 413, 415, 422 |
+| `POST /api/documents/import/preview` | multipart `file`, returns `{title, content}` for the editor to insert; stores nothing | 200 | 400, 401, 413, 415, 422 |
 | `GET /api/documents/:id` | `{document, shares}` (shares for owner and managers) | 200 | 404 |
 | `PATCH /api/documents/:id` | `{title?, content?, version}` | 200 | 400, 403, 404, 409 stale |
 | `DELETE /api/documents/:id` | owner only | 204 | 403, 404 |
@@ -441,9 +442,9 @@ Sources: [Supabase pricing](https://supabase.com/pricing), [Supabase billing](ht
 
 **Verified**
 
-- `npm test`: **60 of 60 pass** (api 10, roles 9, permissions 5, auth 13, security 8, migration 7, pg-driver 5, vercel-loader 3), no external services. The real `pg` driver and the Vercel handler are exercised over the Postgres wire protocol; an old-schema database with data is upgraded without losing a row and ends up equal to a fresh install.
-- Real browser (headless Chrome): an earlier 35-check run covered sign-up, sign-in, roles, expiry, activity log, demotion mid-edit and 375 px layout. After the cookie and layering changes, a shorter run confirmed: the cookie is HttpOnly and SameSite=Strict, `document.cookie` and storage hold no session, the session survives a reload, an edit autosaves (so the Origin check passes in a real browser), and sign-out clears the cookie. I did not repeat the full 35-check run after the refactor.
-- Live deployment: the accounts-and-roles release passed 15 of 15 API checks against the deployed site, including the in-place database upgrade. **The cookie, CSRF and layered release has been verified locally; it needs the same live check once it is deployed.**
+- `npm test`: **61 of 61 pass** (api 11, roles 9, permissions 5, auth 13, security 8, migration 7, pg-driver 5, vercel-loader 3), no external services. The real `pg` driver and the Vercel handler are exercised over the Postgres wire protocol; an old-schema database with data is upgraded without losing a row and ends up equal to a fresh install.
+- Real browser (headless Chrome): an earlier 35-check run covered sign-up, sign-in, roles, expiry, activity log, demotion mid-edit and 375 px layout. After the cookie and layering changes, a shorter run confirmed: the cookie is HttpOnly and SameSite=Strict, `document.cookie` and storage hold no session, the session survives a reload, an edit autosaves (so the Origin check passes in a real browser), and sign-out clears the cookie. A further 7-check run covered import into an open draft: a `.docx` is inserted at the cursor with its formatting and autosaved, an unsupported file shows a clear error, and a view-only user has no toolbar and no import button. I did not repeat the full 35-check run after the refactor.
+- Live deployment: the accounts-and-roles release passed 15 of 15 API checks against the deployed site, including the in-place database upgrade. The cookie, CSRF and layered release was then checked live after deployment (cookie flags, session, a forged cross-origin request refused with 403, sign-out). **Import into an open draft is verified locally only; it needs a live check once it is deployed.**
 
 **Not verified:** behaviour under high load against Supabase; `EXPLAIN` plans at volume; screen-reader use (accessibility checked structurally); contrast measured by eye.
 

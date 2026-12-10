@@ -177,6 +177,8 @@ h1, h2, h3 { margin: 0; }
 .tool:hover:not(:disabled) { background: #f7f5f0; border-color: var(--line-strong); }
 .tool.active { background: var(--accent-soft); border-color: #c9cdf7; color: var(--accent); }
 .sep { width: 1px; height: 20px; background: var(--line); margin: 0 6px; }
+.tool.with-text { width: auto; padding: 0 10px; gap: 6px; font-weight: 550; font-size: 13.5px; }
+.toolbar-note { margin-left: 8px; font-size: 13px; color: var(--danger); font-weight: 600; }
 
 .select-wrap { position: relative; display: inline-block; }
 .select-wrap select {

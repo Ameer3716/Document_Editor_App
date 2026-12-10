@@ -135,7 +135,7 @@ export default function DocList({ user, onOpen, onSignOut }) {
           </div>
         </div>
         <p className="muted small page-note">
-          Import supports {supportedText} (max 2 MB). It creates a new editable document.
+          Import supports {supportedText} (max 2 MB). It creates a new editable document; inside an open document, Import file inserts the file at the cursor.
         </p>
 
         {error && <p role="alert" className="error">{error}</p>}

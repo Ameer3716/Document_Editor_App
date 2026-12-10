@@ -62,6 +62,12 @@ export const api = {
     form.append('file', file);
     return request('POST', '/documents/import', { form });
   },
+  // Convert a file to HTML for insertion into the open document (nothing is saved by this call).
+  importPreview: (file) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request('POST', '/documents/import/preview', { form });
+  },
   getDoc: (id) => request('GET', `/documents/${id}`),
   saveDoc: (id, patch) => request('PATCH', `/documents/${id}`, { json: patch }),
   deleteDoc: (id) => request('DELETE', `/documents/${id}`),

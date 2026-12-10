@@ -198,6 +198,30 @@ test('file upload: rejects unsupported, empty, oversized and corrupt files with 
   assert.equal(none.status, 400);
 });
 
+test('import into an existing draft: the file is converted and sanitized, and nothing is stored', async () => {
+  const preview = (name, content, token = tokens.alice) => {
+    const form = new FormData();
+    form.append('file', new Blob([content]), name);
+    return http('POST', '/api/documents/import/preview', { token, form });
+  };
+  const before = (await asUser('alice').get('/api/documents')).body.owned.length;
+
+  const md = await preview('notes.md', '# Heading\n\nSome **bold** text <script>alert(1)</script>\n\n- one\n- two');
+  assert.equal(md.status, 200);
+  assert.match(md.body.content, /<h1>Heading<\/h1>/);
+  assert.match(md.body.content, /<strong>bold<\/strong>/);
+  assert.match(md.body.content, /<ul>/);
+  assert.ok(!/<script/i.test(md.body.content), 'script is stripped before it can reach the editor');
+  assert.equal((await preview('plain.txt', 'first\n\nsecond')).body.content, '<p>first</p><p>second</p>');
+
+  assert.equal((await preview('virus.exe', 'MZ')).status, 415);
+  assert.equal((await preview('empty.txt', '')).status, 400);
+  assert.equal((await http('POST', '/api/documents/import/preview', { token: tokens.alice, form: new FormData() })).status, 400);
+  assert.equal((await preview('notes.md', '# x', null)).status, 401, 'signed-in users only');
+
+  assert.equal((await asUser('alice').get('/api/documents')).body.owned.length, before, 'previewing creates no document');
+});
+
 test('malformed requests get helpful errors, not stack traces', async () => {
   const res = await fetch(`${base}/api/documents`, {
     method: 'POST',
