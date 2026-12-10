@@ -1,6 +1,4 @@
 // Demo data so the sharing flow can be tried immediately. Only runs against an empty database.
-import crypto from 'node:crypto';
-
 export const DEMO_USERS = [
   { id: 'u-alice', name: 'Alice Anderson', email: 'alice@example.com' },
   { id: 'u-bob', name: 'Bob Brown', email: 'bob@example.com' },
@@ -34,22 +32,30 @@ export async function seedIfEmpty(db) {
   const { rows } = await db.query('select count(*)::int as n from users');
   if (rows[0].n > 0) return false;
 
+  // Fixed ids + "on conflict do nothing": if two serverless instances cold-start at the same moment
+  // and both seed, the second is a harmless no-op instead of duplicating documents or failing.
   for (const u of DEMO_USERS) {
-    await db.query('insert into users (id, name, email) values ($1, $2, $3)', [u.id, u.name, u.email]);
+    await db.query(
+      'insert into users (id, name, email) values ($1, $2, $3) on conflict do nothing',
+      [u.id, u.name, u.email],
+    );
   }
-  const mk = async (owner, title, content) => {
-    const id = crypto.randomUUID();
-    await db.query('insert into documents (id, owner_id, title, content) values ($1, $2, $3, $4)', [id, owner, title, content]);
-    return id;
-  };
-  const welcome = await mk('u-alice', 'Welcome to Collab Docs', WELCOME);
-  const plan = await mk('u-alice', 'Q1 planning notes', PLAN);
-  await mk('u-bob', "Bob's private notes", PRIVATE);
+  const mk = (id, owner, title, content) =>
+    db.query(
+      'insert into documents (id, owner_id, title, content) values ($1, $2, $3, $4) on conflict do nothing',
+      [id, owner, title, content],
+    );
+  await mk('d-welcome', 'u-alice', 'Welcome to Collab Docs', WELCOME);
+  await mk('d-plan', 'u-alice', 'Q1 planning notes', PLAN);
+  await mk('d-bob-private', 'u-bob', "Bob's private notes", PRIVATE);
 
   const share = (doc, user, role) =>
-    db.query('insert into shares (document_id, user_id, role) values ($1, $2, $3)', [doc, user, role]);
-  await share(welcome, 'u-bob', 'editor');
-  await share(welcome, 'u-carol', 'viewer');
-  await share(plan, 'u-carol', 'viewer');
+    db.query(
+      'insert into shares (document_id, user_id, role) values ($1, $2, $3) on conflict do nothing',
+      [doc, user, role],
+    );
+  await share('d-welcome', 'u-bob', 'editor');
+  await share('d-welcome', 'u-carol', 'viewer');
+  await share('d-plan', 'u-carol', 'viewer');
   return true;
 }

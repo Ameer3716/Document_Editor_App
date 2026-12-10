@@ -6,8 +6,8 @@ A lightweight collaborative document editor inspired by Google Docs: create and 
 |---|---|
 | **Frontend** | React + [TipTap](https://tiptap.dev) (ProseMirror) rich-text editor, built with Vite |
 | **Backend** | Node.js + Express 5 |
-| **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres via `DATABASE_URL` in production |
-| **Tests** | Node's built-in test runner, 10 API tests (`npm test`) |
+| **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres (Supabase) via `DATABASE_URL` in production |
+| **Tests** | Node's built-in test runner, 14 tests (`npm test`) |
 
 ![Documents](docs/screenshots/2-documents.jpg)
 
@@ -30,7 +30,7 @@ npm run dev:server   # API on :3001
 npm run dev:client   # Vite on :5173, proxies /api to :3001
 ```
 
-**Tests:** `npm test` (about 4 seconds, in-memory database, nothing to set up).
+**Tests:** `npm test` (about 5 seconds, in-memory database, nothing to set up).
 
 ## Demo accounts
 
@@ -75,7 +75,7 @@ Sign-in is a user picker (no passwords; see "Why mocked auth" below).
 **5. Quality**
 - Input validation and consistent JSON errors on every route (bad JSON, missing fields, wrong types, oversized bodies, unknown ids).
 - Server-side HTML sanitization (documents are rendered in other users' browsers), security headers including a CSP.
-- 10 automated API tests: save/reopen with formatting, the whole sharing matrix (owner / editor / viewer / stranger, revoke), validation, stale-save conflict, sanitization, and `.txt`/`.md`/`.docx` import including bad files.
+- 14 automated tests: save/reopen with formatting, the whole sharing matrix (owner / editor / viewer / stranger, revoke), validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler).
 - Accessible basics: labelled controls, `aria-pressed` toolbar state, `role="alert"` errors, focus styles, Escape closes dialogs.
 
 ## Why mocked auth
@@ -91,20 +91,25 @@ All optional (see [`.env.example`](.env.example)):
 | `PORT` | `3001` | HTTP port |
 | `DATABASE_URL` | unset | Postgres connection string. Unset = embedded PGlite in `DATA_DIR` |
 | `DATA_DIR` | `./data/pglite` | Where PGlite keeps its files |
+| `DATABASE_SSL` | on for remote hosts | Set to `off` to disable TLS to the database |
 | `SESSION_SECRET` | random per start | Signs login tokens. Set it in production or everyone is signed out on each restart |
 | `DEMO_LOGIN` | `true` | Demo user picker on/off |
 
-## Deploying
+## Deploying (Vercel + Supabase)
 
-A [`Dockerfile`](Dockerfile) (multi-stage, production dependencies only) and a Render blueprint ([`render.yaml`](render.yaml)) are included. Any host that runs a container works:
+On Vercel the static client is served from `dist/` and the API runs as **one serverless function** (`api/index.js`, the same Express app). All state lives in **Supabase Postgres**; nothing is kept in the function.
 
-1. Create a free Postgres (for example [Neon](https://neon.tech)) and copy its connection string.
-2. Deploy this repo as a Docker web service (Render: *New → Blueprint*), set `DATABASE_URL`, and let `SESSION_SECRET` be generated.
-3. On first boot the app creates its tables and seeds the demo users, so the sharing flow can be reviewed immediately.
+1. **Supabase:** create a project, open **Connect**, and copy the **Transaction pooler** connection string (port `6543`, user `postgres.<project-ref>`). Do **not** use the "Direct connection" string: on the free plan it is IPv6-only, and serverless platforms need the pooler. Percent-encode any special characters in the database password.
+2. **Vercel:** import the GitHub repo (framework preset *Other*; [`vercel.json`](vercel.json) already sets the build command, output folder and the `/api/*` rewrite). Add two environment variables:
+   - `DATABASE_URL` = the pooler string from step 1
+   - `SESSION_SECRET` = a long random string (e.g. `openssl rand -hex 32`)
+3. **Deploy.** The first request creates the tables and seeds the demo users and documents, so the sharing flow can be reviewed straight away.
 
-Without `DATABASE_URL` the app runs on embedded PGlite, which is fine for review but lives on the host's disk (ephemeral on free tiers).
+Security notes for Supabase: the tables are created with **row level security enabled and no policies**, which blocks Supabase's public REST API from reading or writing them. Only this server (connecting as the table owner) can. The connection is encrypted (TLS); the server certificate is not verified, because Supabase's CA is not in Node's default trust store (`sslmode=require` semantics).
 
-> **Verification note.** Everything above was run locally against PGlite, which is real PostgreSQL compiled to WebAssembly, so the SQL is Postgres. The `pg` driver path (`DATABASE_URL`) uses the same SQL and the same `query()` interface but was not run locally because no Postgres or Docker engine was available on the build machine; it is exercised for the first time on deploy.
+Any container host also works with the included [`Dockerfile`](Dockerfile), and without `DATABASE_URL` the long-running server (`npm start`) falls back to embedded PGlite.
+
+> **Verification note.** Locally verified: the full SQL and API against PostgreSQL (embedded PGlite); the **real `pg` driver over the Postgres wire protocol** and the **Vercel handler** (`test/pg-driver.test.js`: schema, row level security, idempotent seeding, sign-in, edit, sharing, permissions, 409 conflicts); and a production-only dependency install. **Not verified until first deploy:** a live Supabase connection (TLS, pooler) and Vercel's `/api/*` rewrite and bundling. After deploying, sign in as Alice, edit a document, and check it as Bob and Carol.
 
 ## Project layout
 
@@ -116,13 +121,16 @@ server/
   auth.js       mocked login + signed tokens
   importer.js   .txt / .md / .docx -> HTML
   sanitize.js   HTML allow-list (same elements the editor can produce)
-  seed.js       demo users and documents
+  seed.js       demo users and documents (idempotent)
+api/index.js    Vercel serverless entry: the same Express app, lazily initialised
+vercel.json     build output, /api rewrite, security headers
 client/src/
   App.jsx                      tiny hash router + session
   components/Editor.jsx        editor, toolbar, autosave state machine, conflict + live-refresh handling
   components/DocList.jsx       owned/shared lists, new, import, delete
   components/ShareDialog.jsx   sharing UI
-test/api.test.js               10 API tests
+test/api.test.js               10 API tests (in-memory Postgres)
+test/pg-driver.test.js         4 tests: real pg driver + Vercel handler over the Postgres wire protocol
 samples/                       files to try the import with
 ```
 

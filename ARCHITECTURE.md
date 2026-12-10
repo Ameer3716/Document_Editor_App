@@ -66,9 +66,20 @@ Upload → server converts to HTML → sanitized → a new document owned by the
 PostgreSQL everywhere, with two drivers behind one `query(sql, params)` function:
 
 - **PGlite** (Postgres compiled to WASM) when `DATABASE_URL` is unset: no install for a reviewer, persists to a folder, in-memory in tests.
-- **`pg`** when `DATABASE_URL` is set: any managed Postgres (Neon, Supabase, Render) for the live deployment.
+- **`pg`** when `DATABASE_URL` is set: any managed Postgres; the live deployment uses **Supabase**.
 
 Why not SQLite? It would be just as easy locally but free hosting tiers have ephemeral disks, so a deployed instance would lose its data on restart. Using one SQL dialect everywhere avoids "works on my machine" differences.
+
+### Deployment shape (Vercel + Supabase)
+
+The same Express app runs in two ways: as a long-running server (`server/index.js`, local and container hosts) and as a **Vercel serverless function** (`api/index.js`). The function holds no state: it initialises once per warm instance (connect, create tables if missing, seed if empty) and every request then goes through the same routes and the same `getAccess()` check. Choices that follow from running serverless on Supabase:
+
+- **Transaction pooler, one connection per instance.** Serverless instances are many and short-lived; Supabase's pooler (port 6543) multiplexes them. The direct connection is IPv6-only on the free plan, so it is not usable from Vercel.
+- **No named prepared statements** (the pooler does not support them in transaction mode). `pg` only uses them when asked, and the code never asks.
+- **Idempotent seeding** with fixed ids and `ON CONFLICT DO NOTHING`, so two cold starts racing to seed cannot duplicate data.
+- **Row level security on, no policies.** Supabase auto-exposes `public` tables through its REST API; with RLS enabled and no policies that API can read nothing, and only this server (the table owner) can.
+- **Pool `error` listener.** Poolers drop idle connections; an unhandled pool error would otherwise crash the instance.
+- **Static client on Vercel's CDN**, API under `/api/*` via one rewrite. Upload size stays below Vercel's 4.5 MB request cap (the app limit is 2 MB).
 
 ### Authentication
 

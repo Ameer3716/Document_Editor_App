@@ -1,12 +1,11 @@
 // Database layer.
 //
 // One SQL dialect (PostgreSQL) for every environment:
-//   - DATABASE_URL set   -> real Postgres through `pg` (production: Neon, Supabase, Render, ...)
+//   - DATABASE_URL set   -> real Postgres through `pg` (production: Supabase, Neon, ...)
 //   - DATABASE_URL unset -> PGlite, an embedded Postgres (WASM) that persists to DATA_DIR.
 //                           Zero install for reviewers; tests use its in-memory mode.
 // Both expose the same `query(sql, params) -> { rows }` shape, so no route code cares which is used.
 import fs from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
 import pg from 'pg';
 
 const SCHEMA = `
@@ -36,6 +35,14 @@ create table if not exists shares (
 
 create index if not exists shares_user_idx on shares(user_id);
 create index if not exists documents_owner_idx on documents(owner_id);
+
+-- Supabase exposes every table in the "public" schema through its auto-generated REST API.
+-- This app talks to the database only from its own server (as the table owner, which bypasses RLS),
+-- so turn RLS on with NO policies: that denies the public REST API (anon / authenticated roles)
+-- any access to these tables. Harmless on plain Postgres.
+alter table users enable row level security;
+alter table documents enable row level security;
+alter table shares enable row level security;
 `;
 
 /**
@@ -46,10 +53,15 @@ export async function createDb({ url, dataDir, memory = false } = {}) {
   let close;
 
   if (url) {
-    const pool = new pg.Pool({ connectionString: url, max: 5 });
+    const pool = new pg.Pool(poolConfig(url));
+    // Poolers close idle connections. Without a listener, pg re-throws that as an uncaught 'error'
+    // event and kills the process (a whole serverless instance); the pool simply reconnects instead.
+    pool.on('error', (err) => console.error('Idle database connection error:', err.message));
     query = (sql, params = []) => pool.query(sql, params);
     close = () => pool.end();
   } else {
+    // Loaded lazily so serverless deployments (which always set DATABASE_URL) never load the WASM.
+    const { PGlite } = await import('@electric-sql/pglite');
     if (!memory) fs.mkdirSync(dataDir, { recursive: true }); // PGlite does not create parent folders
     const lite = new PGlite(memory ? undefined : dataDir);
     await lite.waitReady;
@@ -63,4 +75,35 @@ export async function createDb({ url, dataDir, memory = false } = {}) {
   }
 
   return { query, close };
+}
+
+/**
+ * Connection settings for `pg`.
+ *  - TLS is on for every non-local host (Supabase, Neon, ... require it). Their certificate chains are
+ *    signed by the provider's own CA, which Node does not trust by default, so the connection is
+ *    encrypted but the server certificate is not verified. Set DATABASE_SSL=off to disable TLS.
+ *  - `sslmode` is stripped from the URL: `pg` lets URL parameters override the `ssl` option, which
+ *    would silently undo the setting above.
+ *  - Serverless platforms start many short-lived instances; keep each one to a single connection and
+ *    let the provider's pooler (Supabase "transaction pooler", port 6543) multiplex them.
+ */
+export function poolConfig(url) {
+  let connectionString = url;
+  let ssl = false;
+  try {
+    const u = new URL(url);
+    const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(u.hostname);
+    ssl = !local && u.searchParams.get('sslmode') !== 'disable' && process.env.DATABASE_SSL !== 'off';
+    u.searchParams.delete('sslmode');
+    connectionString = u.toString();
+  } catch {
+    /* not a parseable URL: hand it to pg unchanged and let it report the problem */
+  }
+  return {
+    connectionString,
+    ssl: ssl ? { rejectUnauthorized: false } : false,
+    max: process.env.VERCEL ? 1 : 5,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 10_000,
+  };
 }

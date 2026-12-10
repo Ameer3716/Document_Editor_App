@@ -12,6 +12,7 @@ No other AI tool was used.
 - **Scaffolding and wiring**: Express routes, the SQL schema, the React components, TipTap setup and the CSS came out in one pass instead of an afternoon of boilerplate.
 - **The test matrix**: the sharing permission table (owner / editor / viewer / stranger × read / edit / share / delete) is tedious to write by hand and easy to get half-right. Generating it and then running it caught nothing wrong, but it now pins the behaviour down.
 - **Cross-checking library behaviour**: TipTap v3 differs from v2 in several details. The agent read the installed type definitions (e.g. `setContent` options, `setEditable`, StarterKit's bundled extensions) instead of guessing from memory.
+- **Checking the hosting platform's current docs**: before adding the Vercel + Supabase setup, the agent read Supabase's current connection guide. That corrected the first instinct (use the direct connection string): it is IPv6-only on the free plan, so serverless needs the transaction pooler; and it confirmed `sslmode=require` semantics and that named prepared statements are unsupported there.
 - **Realistic end-to-end checking**: building a minimal `.docx` in memory for the import test, and replaying a "two people saved at once" situation to watch the conflict banner.
 
 ## What AI-generated output was changed or rejected
@@ -32,16 +33,17 @@ No other AI tool was used.
 4. **Toolbar buttons were redefined on every render**, which remounts them on each keystroke. Fix: hoisted the button component to module level.
 5. **Cosmetic**: list items inherited full paragraph spacing; fixed in CSS.
 6. **Wording**: a "you no longer have access" banner said "anything you type here will not be saved", which is wrong for a read-only user. Reworded.
+7. **Serverless hardening**: a `pg` pool without an `error` listener crashes the whole process when the pooler drops an idle connection. A listener was added, and the new driver test shows it catching terminated connections. Seeding was also made idempotent (fixed ids, `ON CONFLICT DO NOTHING`) so two cold starts cannot duplicate demo data, and row level security was enabled on all tables because Supabase exposes `public` tables via its REST API.
 
 ## How correctness, UX and reliability were verified
 
-- **Automated**: `npm test` runs 10 API tests against an in-memory Postgres: save/reopen with formatting preserved, the complete sharing and revocation matrix, input validation, stale-save rejection (409), HTML sanitization, `.txt`/`.md`/`.docx` import, and unsupported/empty/oversized/corrupt uploads.
+- **Automated**: `npm test` runs 14 tests. Ten run the API against an in-memory Postgres: save/reopen with formatting preserved, the complete sharing and revocation matrix, input validation, stale-save rejection (409), HTML sanitization, `.txt`/`.md`/`.docx` import, and unsupported/empty/oversized/corrupt uploads. Four more run the production path: the real `pg` driver talking the Postgres wire protocol (embedded Postgres served over a socket), schema with row level security, idempotent and concurrent seeding, and the Vercel handler end to end (sign in, edit, share, permissions, 409).
 - **Manual, in a real browser** (as three different users): create, rename, type, apply bold/italic/underline/heading, reload and confirm persistence; owner vs shared lists; Share dialog; view-only user cannot type and has no toolbar; an owner's rename appears in the viewer's open page without reload; revoking access updates the viewer's page; importing a `.docx` shows heading/bold/italic preserved; forcing a conflict shows the banner and *Load latest* recovers; no console errors.
 - **Production build**: built the client, then installed *production-only* dependencies in a clean folder and booted the server from it to confirm the Docker image's dependency split is sufficient.
 
 ## What was not verified
 
-- The **`pg` driver path** (real Postgres via `DATABASE_URL`) and the **Docker image** itself were not run locally (no Postgres or Docker engine available on the build machine). They use the same SQL and the same `query()` interface as the PGlite path that *was* tested, but they are first exercised on deployment.
+- A **live Supabase connection** (real TLS and pooler) and **Vercel's own routing/bundling** (the `/api/*` rewrite) could not be exercised from the build machine; they are confirmed only by the deployed app. The **Docker image** was not built (no Docker engine available).
 - Accessibility was checked structurally (labels, roles, keyboard-reachable controls), not with a screen reader.
 - No load or security testing beyond the sanitization and permission tests.
 
