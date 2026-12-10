@@ -1,0 +1,98 @@
+# Architecture note
+
+## What I prioritised, and why
+
+The brief says "depth in a few important areas over shallow coverage". I treated the *shared document* as the product and made four things solid before anything else:
+
+1. **The edit → save → reopen loop** must never lose or corrupt work. Autosave, a visible save state, and optimistic concurrency exist for that.
+2. **Access control must be real, not cosmetic.** One server-side function decides what a user may do with a document; every route goes through it.
+3. **Formatting must survive and be safe.** Rich text is stored as HTML and shown to other people, so it is sanitized on write.
+4. **Something a reviewer can run in two minutes.** One Node process, one command, seeded users, no external service required.
+
+Everything else was cut on purpose (see "Deliberately not built").
+
+## Shape of the system
+
+```
+Browser (React + TipTap)  ──JSON/HTTPS──►  Express API  ──SQL──►  PostgreSQL
+  autosave queue, role-aware UI             auth, getAccess(), sanitize, import   (PGlite locally, pg in prod)
+```
+
+One deployable: Express serves the API under `/api` and the built client from `dist/`. No separate frontend host, no CORS.
+
+### Data model
+
+```
+users      (id, email unique, name)
+documents  (id, owner_id → users, title, content html, version int, created_at, updated_at)
+shares     (document_id → documents, user_id → users, role 'viewer'|'editor')   PK (document_id, user_id)
+```
+
+- **One owner per document**, stored on the document. `shares` only ever holds *other* people, so "owner" can never be revoked or demoted by accident.
+- Two roles are enough to demonstrate the logic: `editor` (read and write) and `viewer` (read only). The brief lists richer roles as a stretch.
+- Cascading deletes: deleting a document removes its shares.
+
+### Access control
+
+`getAccess(docId, userId)` is one SQL join returning the document plus the caller's role (`owner`, `editor`, `viewer`) or nothing.
+
+| Action | owner | editor | viewer | no access |
+|---|---|---|---|---|
+| read | ✓ | ✓ | ✓ | 404 |
+| edit / rename | ✓ | ✓ | 403 | 404 |
+| share / unshare / delete | ✓ | 403 | 403 | 404 |
+
+"No access" is a 404, not a 403, so ids do not reveal which documents exist. The client hides controls the user cannot use, but that is only courtesy: the API enforces it, and tests assert it (viewer edit → 403, stranger → 404, revoked share → 404 immediately).
+
+### Saving and concurrency
+
+- The editor keeps a small **save state machine**: `saved → dirty → saving → saved | error | conflict`.
+- Edits are debounced (about 0.7 s) and sent through a **single-file queue**, so requests never overlap and each carries the version returned by the previous one.
+- Every `PATCH` includes the `version` it was based on; the update is `… WHERE id = $1 AND version = $2` and bumps the version. If someone else saved first, nothing is written and the API answers **409**. The user sees a banner with two explicit choices: *Load latest* (drop my edits) or *Keep mine* (overwrite). This is the cheapest mechanism that guarantees no silent data loss.
+- Idle editors poll every 6 s and adopt a newer version only when there is nothing unsaved locally. That is why a viewer sees an owner's edit appear without refreshing, and why a revoked user gets told.
+
+### Rich text and persistence format
+
+TipTap (ProseMirror) produces HTML. I store **sanitized HTML** because it round-trips the editor exactly, renders anywhere, and needs no converter. Alternative considered: store ProseMirror JSON. It is more precise but unreadable to anything else and still needs sanitizing for HTML export; not worth it at this scope.
+
+Because stored HTML is rendered into *other users'* browsers, `sanitize-html` runs on **every write** (create, edit, import) with an allow-list equal to the elements the editor can produce (headings, paragraphs, lists, bold/italic/underline, code, quotes, links with http/https/mailto only). Tested: `<script>`, inline handlers, `javascript:` URLs and `<img onerror>` are removed.
+
+### File import
+
+Upload → server converts to HTML → sanitized → a new document owned by the uploader. `.txt` (paragraph per blank line, HTML-escaped), `.md` via `marked`, `.docx` via `mammoth` (semantic conversion: headings, emphasis, lists). Limits and supported types are shown in the UI and enforced on the server with specific error messages. I chose "import into a new document" over "attachment" because it makes the upload part of the editing workflow instead of a side feature.
+
+### Database choice
+
+PostgreSQL everywhere, with two drivers behind one `query(sql, params)` function:
+
+- **PGlite** (Postgres compiled to WASM) when `DATABASE_URL` is unset: no install for a reviewer, persists to a folder, in-memory in tests.
+- **`pg`** when `DATABASE_URL` is set: any managed Postgres (Neon, Supabase, Render) for the live deployment.
+
+Why not SQLite? It would be just as easy locally but free hosting tiers have ephemeral disks, so a deployed instance would lose its data on restart. Using one SQL dialect everywhere avoids "works on my machine" differences.
+
+### Authentication
+
+Mocked on purpose (login = pick a seeded user; HMAC-signed bearer token; timing-safe verification). All the interesting logic, authorization, sits *behind* it and is real. Replace `POST /auth/login` with an identity provider and nothing else changes.
+
+## Trade-offs I made knowingly
+
+| Decision | Why | Cost |
+|---|---|---|
+| Autosave + version check instead of real-time co-editing | Real-time (CRDT/OT) is a project by itself and would eat the whole time box | Two people editing at the same moment get a conflict banner, not merged cursors |
+| Polling (6 s) instead of WebSockets | One less moving part; correct enough for "shared document" | Up to 6 s before changes appear |
+| Share by existing user email | Demonstrates the grant/revoke logic without an email system | No invites for people without an account |
+| HTML storage | Round-trips the editor, readable, simple | Needs sanitizing (done) |
+| One bundle, no code-splitting | Simplicity | ~640 kB (203 kB gzip) first load |
+| Hash routing (`#/doc/:id`) | Static hosting friendly, zero router dependency | Not pretty URLs |
+
+## Deliberately not built
+
+Live cursors/presence, comments and suggestions, version history, export to PDF/Markdown, importing *into* an existing draft, real accounts/password reset, email invites, rate limiting, image/table import from Word, a server-side audit log.
+
+## What I would build next with another 2 to 4 hours
+
+1. **Version history** (rows in a `document_versions` table written on save, with a restore button), the natural payoff of the existing version counter.
+2. **Presence** ("Bob is editing") over a small WebSocket or SSE channel, replacing polling and shrinking the conflict window.
+3. **Export to Markdown/PDF** and **import into an existing document**.
+4. **Real authentication** and invite-by-email, plus login rate limiting.
+5. Code-split the editor and add an end-to-end browser test (Playwright) for the share flow on top of the API tests.

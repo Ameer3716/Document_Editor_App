@@ -1,0 +1,50 @@
+# AI workflow note
+
+## Which AI tools were used
+
+- **Claude Code** (CLI agent, model *Claude Sonnet 5.5*): wrote the application, the tests and the documentation in one session, ran them, and fixed what broke.
+- **Claude in Chrome** (browser automation, driven by the same session): used the running app like a user: signing in as different people, typing, clicking the toolbar, uploading a file, and watching what the screen did.
+
+No other AI tool was used.
+
+## Where AI materially sped things up
+
+- **Scaffolding and wiring**: Express routes, the SQL schema, the React components, TipTap setup and the CSS came out in one pass instead of an afternoon of boilerplate.
+- **The test matrix**: the sharing permission table (owner / editor / viewer / stranger × read / edit / share / delete) is tedious to write by hand and easy to get half-right. Generating it and then running it caught nothing wrong, but it now pins the behaviour down.
+- **Cross-checking library behaviour**: TipTap v3 differs from v2 in several details. The agent read the installed type definitions (e.g. `setContent` options, `setEditable`, StarterKit's bundled extensions) instead of guessing from memory.
+- **Realistic end-to-end checking**: building a minimal `.docx` in memory for the import test, and replaying a "two people saved at once" situation to watch the conflict banner.
+
+## What AI-generated output was changed or rejected
+
+**Design options considered and rejected**
+
+- *`contenteditable` + `document.execCommand`* for the editor: deprecated API and poor list/heading handling → TipTap/ProseMirror.
+- *Real-time CRDT co-editing (Yjs)*: impressive, but it would have consumed the whole time box and the brief explicitly says not to chase Google Docs parity → autosave + version check + polling.
+- *SQLite*: simplest locally, but free hosting tiers have ephemeral disks, so a deployed copy would lose its data → PostgreSQL everywhere (embedded PGlite locally, `pg` in production).
+- *Authorization in the client only*: rejected outright; all permission checks live in one server function.
+- *Real password auth*: out of scope for what is being evaluated → mocked login behind a real authorization layer.
+
+**Defects in the first AI-written draft, found by running it, and fixed**
+
+1. **Opening a document triggered a save.** TipTap's `setEditable()` emits an `update` event by default, so merely opening a document marked it "Unsaved changes…", bumped its version, and would have made *view-only* users fire a 403 request. The API tests could not see this; It was spotted from the status indicator while driving the app in the browser. Fix: `setEditable(canEdit, false)`.
+2. **`npm test` crashed on Node 24**: `node --test test/` no longer accepts a bare directory. Fix: a glob pattern.
+3. **First server start crashed**: PGlite does not create missing parent folders for its data directory. Fix: create the directory first.
+4. **Toolbar buttons were redefined on every render**, which remounts them on each keystroke. Fix: hoisted the button component to module level.
+5. **Cosmetic**: list items inherited full paragraph spacing; fixed in CSS.
+6. **Wording**: a "you no longer have access" banner said "anything you type here will not be saved", which is wrong for a read-only user. Reworded.
+
+## How correctness, UX and reliability were verified
+
+- **Automated**: `npm test` runs 10 API tests against an in-memory Postgres: save/reopen with formatting preserved, the complete sharing and revocation matrix, input validation, stale-save rejection (409), HTML sanitization, `.txt`/`.md`/`.docx` import, and unsupported/empty/oversized/corrupt uploads.
+- **Manual, in a real browser** (as three different users): create, rename, type, apply bold/italic/underline/heading, reload and confirm persistence; owner vs shared lists; Share dialog; view-only user cannot type and has no toolbar; an owner's rename appears in the viewer's open page without reload; revoking access updates the viewer's page; importing a `.docx` shows heading/bold/italic preserved; forcing a conflict shows the banner and *Load latest* recovers; no console errors.
+- **Production build**: built the client, then installed *production-only* dependencies in a clean folder and booted the server from it to confirm the Docker image's dependency split is sufficient.
+
+## What was not verified
+
+- The **`pg` driver path** (real Postgres via `DATABASE_URL`) and the **Docker image** itself were not run locally (no Postgres or Docker engine available on the build machine). They use the same SQL and the same `query()` interface as the PGlite path that *was* tested, but they are first exercised on deployment.
+- Accessibility was checked structurally (labels, roles, keyboard-reachable controls), not with a screen reader.
+- No load or security testing beyond the sanitization and permission tests.
+
+## Judgement
+
+AI was fastest at producing a *plausible* first version and slowest to notice its own subtle runtime behaviour (item 1 above was invisible to unit tests). The reliable loop was: let it generate, then run it, drive it like a user, and fix what the running app shows.

@@ -1,0 +1,6 @@
+Plain text import
+
+This file has two paragraphs.
+The second line stays in the same paragraph.
+
+Blank lines start a new paragraph. Characters like <b> are shown literally, not interpreted.
