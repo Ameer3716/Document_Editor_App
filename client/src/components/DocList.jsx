@@ -2,11 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import Header, { Brand } from './Header.jsx';
 import { FileText, Plus, Trash, Upload } from './Icons.jsx';
-
-const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'View only' };
-
-const fmt = (iso) =>
-  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+import { ROLE_LABEL, fmtDate as fmt } from '../roles.js';
 
 function DocRow({ doc, onOpen, onDelete }) {
   const [confirming, setConfirming] = useState(false);
@@ -28,7 +24,7 @@ function DocRow({ doc, onOpen, onDelete }) {
         </span>
         <span className={`badge ${doc.role}`}>{ROLE_LABEL[doc.role]}</span>
       </button>
-      {isOwner &&
+      {doc.permissions.delete &&
         (confirming ? (
           <span className="row-actions">
             <button type="button" className="btn danger" onClick={() => onDelete(doc.id)}>Delete for everyone</button>

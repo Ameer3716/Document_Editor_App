@@ -17,7 +17,10 @@ import { sanitizeContent } from '../server/sanitize.js';
 const root = path.resolve(import.meta.dirname, '..');
 
 test('server entry points load without require(esm) (Vercel loader behaviour)', () => {
-  const files = ['server/sanitize.js', 'server/importer.js', 'server/app.js', 'server/db.js', 'server/seed.js', 'api/index.js'];
+  const files = [
+    'server/sanitize.js', 'server/importer.js', 'server/errors.js', 'server/passwords.js', 'server/permissions.js',
+    'server/auth.js', 'server/app.js', 'server/db.js', 'server/seed.js', 'api/index.js',
+  ];
   const urls = files.map((f) => pathToFileURL(path.join(root, f)).href);
   const script = `
     const urls = JSON.parse(process.argv[1]);

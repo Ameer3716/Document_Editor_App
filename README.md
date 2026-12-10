@@ -7,16 +7,18 @@ A lightweight collaborative document editor inspired by Google Docs: create and 
 | **Frontend** | React + [TipTap](https://tiptap.dev) (ProseMirror) rich-text editor, built with Vite |
 | **Backend** | Node.js + Express 5 |
 | **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres (Supabase) via `DATABASE_URL` in production |
-| **Tests** | Node's built-in test runner, 17 tests (`npm test`) |
+| **Tests** | Node's built-in test runner, 52 tests (`npm test`) |
 
 | | |
 |---|---|
-| ![Sign in](docs/screenshots/1-login.jpg) | ![Documents](docs/screenshots/2-documents.jpg) |
-| **Sign in** (demo user picker) | **Documents**: owned and shared, with role badges |
-| ![Editor](docs/screenshots/3-editor.jpg) | ![Share dialog](docs/screenshots/4-share-dialog.jpg) |
-| **Editor** (owner view) | **Share dialog**: people, roles, remove |
+| ![Sign in](docs/screenshots/1-login.png) | ![Documents](docs/screenshots/2-documents.jpg) |
+| **Sign in / create account** (demo accounts as a shortcut) | **Documents**: owned and shared, with role badges |
+| ![Editor](docs/screenshots/3-editor.jpg) | ![Share dialog](docs/screenshots/4-share-dialog.png) |
+| **Editor** (owner view) | **Share dialog**: Manager role, expiry, activity log |
 | ![View only](docs/screenshots/5-view-only.jpg) | ![Conflict](docs/screenshots/6-conflict.jpg) |
 | **View only**: no toolbar, read-only text | **Edit conflict**: two people saved at once |
+| ![Manager view](docs/screenshots/7-manager-view.png) | ![Access changed](docs/screenshots/8-access-changed.png) |
+| **Manager**: can share, but only editor/viewer, and cannot touch other managers | **Demoted mid-edit**: the refused save explains why |
 
 The interface was designed first as mockups (prompts in [`docs/design/DESIGN_PROMPT.md`](docs/design/DESIGN_PROMPT.md)) and then built to match; see "Design" in ARCHITECTURE.md. The screenshots above are taken from the running app.
 
@@ -41,11 +43,11 @@ npm run dev:client   # Vite on :5173, proxies /api to :3001
 
 **Tests:** `npm test` (about 5 seconds, in-memory database, nothing to set up).
 
-## Demo accounts
+## Accounts
 
-Sign-in is a user picker (no passwords; see "Why mocked auth" below).
+You can **create your own account** (name, email, password) on the sign-in screen, or use one of three **one-click demo accounts** that need no password. Demo accounts exist only so a reviewer can compare roles quickly; the one-click entry can sign in *only* those three seeded users, never a real account (and `DEMO_LOGIN=false` turns it off).
 
-| User | Email | In the seed data |
+| Demo user | Email | In the seed data |
 |---|---|---|
 | Alice Anderson | `alice@example.com` | Owns "Welcome to Collab Docs" and "Q1 planning notes" |
 | Bob Brown | `bob@example.com` | **Editor** on "Welcome…"; owns a private document nobody else can open |
@@ -58,6 +60,7 @@ Sign-in is a user picker (no passwords; see "Why mocked auth" below).
 3. Sign in as **Carol** → same document, badge "View only": no toolbar, text is read-only. If Alice or Bob edits while Carol has it open, her view refreshes within about 6 seconds.
 4. As Alice, remove Carol in the Share dialog. Carol's next refresh shows "You no longer have access".
 5. Bob's private notes cannot be opened by anyone else, even with the link (the API answers 404).
+6. **Roles beyond editor/viewer:** register a second account, then as Alice share a document with it as **Manager** for 7 days. Sign in as that account: it can edit and open **Share**, but its role list offers only *Can edit* / *View only*, Alice's other managers are locked, and the **Activity** list shows who changed what. Demote it while it is typing and its next save explains that access changed.
 
 ## What is implemented
 
@@ -84,12 +87,34 @@ Sign-in is a user picker (no passwords; see "Why mocked auth" below).
 **5. Quality**
 - Input validation and consistent JSON errors on every route (bad JSON, missing fields, wrong types, oversized bodies, unknown ids).
 - Server-side HTML sanitization (documents are rendered in other users' browsers), security headers including a CSP.
-- 17 automated tests: save/reopen with formatting, the whole sharing matrix (owner / editor / viewer / stranger, revoke), validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler, and a check that the server loads the way Vercel's loader does).
+- 52 automated tests: save/reopen with formatting, the whole sharing matrix (owner / manager / editor / viewer / stranger, revoke), accounts and sessions (hashing, token expiry and tampering, lockout), manager escalation limits, expiring access, the audit log, an upgrade test that migrates a database created by the previous release without losing a row, validation, stale-save conflict, sanitization, `.txt`/`.md`/`.docx` import including bad files, plus the production path (real `pg` driver over the wire, row level security, idempotent seeding, the Vercel handler, and a check that the server loads the way Vercel's loader does).
 - Accessible basics: labelled controls, `aria-pressed` toolbar state, `role="alert"` errors, focus styles, Escape closes dialogs.
 
-## Why mocked auth
+## Roles and permissions
 
-The brief allows seeded accounts. A real signup/password/reset flow would consume the time box without showing anything the evaluation is about. So `POST /api/auth/login` takes an email of a seeded user and returns an HMAC-signed token. **Authorization is real**: every API route resolves the user from the token and checks that user's role on the document server-side. Replacing `login` with an identity provider would not change anything else. Set `DEMO_LOGIN=false` to switch the demo picker off.
+| | owner | manager | editor | viewer |
+|---|---|---|---|---|
+| read | ✓ | ✓ | ✓ | ✓ |
+| edit / rename | ✓ | ✓ | ✓ | |
+| see who has access and the activity log | ✓ | ✓ | | |
+| share / change / remove people | ✓ | **only below manager** | | |
+| make someone a manager | ✓ | | | |
+| delete the document | ✓ | | | |
+
+- **No escalation:** nobody can grant a role at or above their own, or change or remove someone at or above their own. A manager can run day-to-day sharing but cannot promote themselves, create other managers, or touch the owner.
+- **Time-limited access:** a share can expire after 1, 7 or 30 days (the API takes 1 to 365). Expired access behaves exactly like no access (404) and the owner can renew it.
+- **Audit trail:** every grant, change and removal is recorded (who, whom, which role, until when) and shown to owners and managers.
+- The server computes `permissions` for each document and the client draws its controls from that, so the rules live in one file ([`server/permissions.js`](server/permissions.js)) and every route re-checks them.
+
+## Authentication
+
+Real accounts, deliberately small:
+
+- **Passwords** are hashed with scrypt (salted, Node's built-in `crypto`, constant-time comparison). Length 8 to 128. Wrong-email and wrong-password answer identically and take the same time.
+- **Sessions** are signed bearer tokens (HMAC-SHA256) that expire after 7 days. Forged, altered, expired or legacy-format tokens are rejected, and a token for a deleted user stops working.
+- **Lockout:** 5 wrong passwords within 15 minutes lock that account for 5 minutes. This stops password guessing but means someone can lock a known email out; there is no per-IP limit because that needs shared state a free deployment lacks.
+- **Not built:** email verification, password reset, MFA. The sign-up form says so and asks people not to reuse a real password.
+- **Upgrade safe:** the schema is a list of idempotent statements run on every start, so a database from the earlier release is upgraded in place (new columns, `manager` role, audit table, row level security) with every row kept; the existing demo users are flagged as demo accounts.
 
 ## Configuration
 
@@ -101,8 +126,9 @@ All optional (see [`.env.example`](.env.example)):
 | `DATABASE_URL` | unset | Postgres connection string. Unset = embedded PGlite in `DATA_DIR` |
 | `DATA_DIR` | `./data/pglite` | Where PGlite keeps its files |
 | `DATABASE_SSL` | on for remote hosts | Set to `off` to disable TLS to the database |
-| `SESSION_SECRET` | random per start | Signs login tokens. Set it in production or everyone is signed out on each restart |
-| `DEMO_LOGIN` | `true` | Demo user picker on/off |
+| `SESSION_SECRET` | random per start | Signs session tokens. Set it in production or everyone is signed out on each restart |
+| `DEMO_LOGIN` | `true` | One-click demo accounts on/off (the seeded users only; real accounts are never affected) |
+| `ALLOW_SIGNUP` | `true` | Set to `false` to stop new accounts being created |
 
 ## Deploying (Vercel + Supabase)
 
@@ -119,7 +145,7 @@ Security notes for Supabase: the tables are created with **row level security en
 
 Any container host also works with the included [`Dockerfile`](Dockerfile), and without `DATABASE_URL` the long-running server (`npm start`) falls back to embedded PGlite.
 
-> **Verification note.** Locally verified: the full SQL and API against PostgreSQL (embedded PGlite); the **real `pg` driver over the Postgres wire protocol** and the **Vercel handler** (`test/pg-driver.test.js`: schema, row level security, idempotent seeding, sign-in, edit, sharing, permissions, 409 conflicts); and a production-only dependency install. **Not verified until first deploy:** a live Supabase connection (TLS, pooler) and Vercel's `/api/*` rewrite and bundling. After deploying, sign in as Alice, edit a document, and check it as Bob and Carol.
+> **Verification note.** Verified locally: the full SQL and API against PostgreSQL (embedded PGlite); the **real `pg` driver over the Postgres wire protocol** and the **Vercel handler** (`test/pg-driver.test.js`); an upgrade of a database made by the previous release (`test/migration.test.js`); and a production-only dependency install. The deployed Supabase + Vercel path was exercised end to end for the previous release (sign-in, edit, share, revoke, stale-save 409, permission errors); the accounts, manager role and expiry changes should be re-checked live after the next deploy.
 
 ## Project layout
 
@@ -128,7 +154,10 @@ server/
   index.js      entry: config, DB, seed, listen
   app.js        routes + access control (getAccess is the single source of truth for permissions)
   db.js         PGlite or pg behind one query() interface, schema
-  auth.js       mocked login + signed tokens
+  auth.js       accounts: register / login / demo entry, expiring signed tokens, lockout
+  passwords.js  scrypt hashing (salted, constant-time compare)
+  permissions.js the role x action matrix and the escalation rules (pure, no I/O)
+  errors.js     HttpError
   importer.js   .txt / .md / .docx -> HTML
   sanitize.js   HTML allow-list (same elements the editor can produce)
   seed.js       demo users and documents (idempotent)
@@ -170,5 +199,5 @@ All routes except login need `Authorization: Bearer <token>`.
 - No live co-editing (cursors / CRDT). Collaboration is "save safely, notice others' changes within seconds".
 - Sharing needs the person to already have an account; there are no invite emails.
 - No document history, comments, or export.
-- Mocked sign-in; no rate limiting.
+- Accounts have no email verification, password reset or MFA (they need an email service), and the sign-in lockout is per account, not per IP. Ownership cannot be transferred.
 - The client bundle is a single ~640 kB file (203 kB gzipped); not code-split.

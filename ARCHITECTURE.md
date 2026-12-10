@@ -35,22 +35,26 @@ The UI was designed before it was styled: a written design system (warm paper ca
 ```
 users      (id, email unique, name)
 documents  (id, owner_id → users, title, content html, version int, created_at, updated_at)
-shares     (document_id → documents, user_id → users, role 'viewer'|'editor')   PK (document_id, user_id)
+shares     (document_id → documents, user_id → users, role 'manager'|'editor'|'viewer', expires_at null)   PK (document_id, user_id)
+share_events (document → documents, actor → users, target → users, action granted|changed|revoked, role, expires_at)
 ```
 
 - **One owner per document**, stored on the document. `shares` only ever holds *other* people, so "owner" can never be revoked or demoted by accident.
-- Two roles are enough to demonstrate the logic: `editor` (read and write) and `viewer` (read only). The brief lists richer roles as a stretch.
+- Four roles: `owner` (implicit, one per document), `manager` (edit + manage sharing, below owner), `editor`, `viewer`. The brief lists richer roles as an optional stretch; this is it. Users also carry `password_hash`, `is_demo` and lockout counters.
 - Cascading deletes: deleting a document removes its shares.
 
 ### Access control
 
-`getAccess(docId, userId)` is one SQL join returning the document plus the caller's role (`owner`, `editor`, `viewer`) or nothing.
+`getAccess(docId, userId)` is one SQL join returning the document plus the caller's role (`owner`, `manager`, `editor`, `viewer`) or nothing; a share whose `expires_at` has passed is simply not joined, so expired access *is* no access. What each role may do lives in `server/permissions.js` (pure functions, exhaustively tested) and every route asks it.
 
-| Action | owner | editor | viewer | no access |
-|---|---|---|---|---|
-| read | ✓ | ✓ | ✓ | 404 |
-| edit / rename | ✓ | ✓ | 403 | 404 |
-| share / unshare / delete | ✓ | 403 | 403 | 404 |
+| Action | owner | manager | editor | viewer | no access |
+|---|---|---|---|---|---|
+| read | ✓ | ✓ | ✓ | ✓ | 404 |
+| edit / rename | ✓ | ✓ | ✓ | 403 | 404 |
+| see people + activity, share / change / remove | ✓ | ✓ (below manager only) | 403 | 403 | 404 |
+| make a manager, delete the document | ✓ | 403 | 403 | 403 | 404 |
+
+**Escalation rule:** an actor may grant a role only if it is strictly below their own, and may change or remove only people strictly below them. So a manager cannot create managers, promote themselves, or touch another manager or the owner (403). Every grant, change and removal writes a `share_events` row, shown to owners and managers. The document response includes `permissions` so the client draws only controls that will work; it is courtesy, the routes re-check.
 
 "No access" is a 404, not a 403, so ids do not reveal which documents exist. The client hides controls the user cannot use, but that is only courtesy: the API enforces it, and tests assert it (viewer edit → 403, stranger → 404, revoked share → 404 immediately).
 
@@ -93,7 +97,13 @@ The same Express app runs in two ways: as a long-running server (`server/index.j
 
 ### Authentication
 
-Mocked on purpose (login = pick a seeded user; HMAC-signed bearer token; timing-safe verification). All the interesting logic, authorization, sits *behind* it and is real. Replace `POST /auth/login` with an identity provider and nothing else changes.
+Real email + password accounts, kept deliberately small (`server/auth.js`, `server/passwords.js`):
+
+- scrypt password hashes (salted, constant-time compare); identical timing and message for unknown email and wrong password.
+- Bearer tokens carry `{sub, iat, exp}`, signed with HMAC-SHA256, 7-day expiry, constant-time verification. Stateless, so they work on serverless. Cost: no server-side logout/revocation before expiry.
+- 5 failures in 15 minutes lock an account for 5 minutes (returns 429). Trade-off: a known email can be locked out by someone else; there is no per-IP limit (needs shared state).
+- Demo accounts (`is_demo`, no password) can be entered with one click via `POST /auth/demo`, which can only ever sign in those users and can be switched off. The password form can never sign in to them.
+- Not built: email verification, password reset, MFA (all need email delivery).
 
 ## Trade-offs I made knowingly
 
@@ -108,7 +118,7 @@ Mocked on purpose (login = pick a seeded user; HMAC-signed bearer token; timing-
 
 ## Deliberately not built
 
-Live cursors/presence, comments and suggestions, version history, export to PDF/Markdown, importing *into* an existing draft, real accounts/password reset, email invites, rate limiting, image/table import from Word, a server-side audit log.
+Live cursors/presence, comments and suggestions, version history, export to PDF/Markdown, importing *into* an existing draft, email verification / password reset / MFA, email invites, per-IP rate limiting, ownership transfer, image/table import from Word.
 
 ## What I would build next with another 2 to 4 hours
 

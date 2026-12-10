@@ -24,6 +24,7 @@ const app = createApp({
   db,
   sessionSecret,
   demoLogin: process.env.DEMO_LOGIN !== 'false',
+  signUp: process.env.ALLOW_SIGNUP !== 'false',
   staticDir: path.join(root, 'dist'),
 });
 

@@ -43,7 +43,7 @@ before(async () => {
   });
   base = `http://127.0.0.1:${server.address().port}`;
   for (const name of ['alice', 'bob', 'carol']) {
-    const r = await http('POST', '/api/auth/login', { json: { email: `${name}@example.com` } });
+    const r = await http('POST', '/api/auth/demo', { json: { email: `${name}@example.com` } });
     assert.equal(r.status, 200);
     tokens[name] = r.body.token;
   }

@@ -7,10 +7,10 @@ import ShareDialog from './ShareDialog.jsx';
 import {
   ArrowLeft, Bold, ChevronDown, CircleCheck, Italic, List, ListOrdered, Lock, Redo, TriangleAlert, Underline, Undo, Users,
 } from './Icons.jsx';
+import { ROLE_LABEL, timeLeft } from '../roles.js';
 
 const SAVE_DELAY_MS = 700; // debounce for autosave
 const POLL_MS = 6000; // how often an idle editor checks for changes made by collaborators
-const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'View only' };
 
 // ---------------------------------------------------------------------------------------------
 // Loader: fetch the document, then mount the editor with its content already in hand so the
@@ -68,12 +68,15 @@ export default function Editor({ docId, user, onBack, onSignOut }) {
 function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
   const docId = initialDoc.id;
   const [role, setRole] = useState(initialDoc.role);
+  const [perms, setPerms] = useState(initialDoc.permissions); // what this role may do, decided by the server
+  const [accessEnds, setAccessEnds] = useState(initialDoc.accessExpiresAt);
   const [title, setTitle] = useState(initialDoc.title);
   const [shares, setShares] = useState(initialShares);
   const [showShare, setShowShare] = useState(false);
   const [revoked, setRevoked] = useState(false);
+  const [accessChanged, setAccessChanged] = useState(false);
   const [leaveArmed, setLeaveArmed] = useState(false);
-  const canEdit = role === 'owner' || role === 'editor';
+  const canEdit = perms.edit;
 
   // Save state machine: saved -> dirty -> saving -> saved | error | conflict
   const [saveState, setSaveStateRaw] = useState('saved');
@@ -110,7 +113,20 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
         if (e.status === 409) {
           pending.current = { ...patch, ...pending.current }; // keep local edits so "Keep mine" can resend
           setSaveState('conflict');
-        } else if (e.status === 403 || e.status === 404) {
+        } else if (e.status === 403) {
+          // Access was reduced while this person was typing (for example editor -> view only). Their
+          // unsaved edits cannot be kept; reload what they are still allowed to see.
+          api
+            .getDoc(docId)
+            .then(({ document: d }) => {
+              adopt(d);
+              setAccessChanged(true);
+            })
+            .catch(() => {
+              setRevoked(true);
+              setSaveState('error');
+            });
+        } else if (e.status === 404) {
           setRevoked(true);
           setSaveState('error');
         } else {
@@ -163,6 +179,8 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
     pending.current = {};
     setTitle(d.title);
     setRole(d.role);
+    setPerms(d.permissions);
+    setAccessEnds(d.accessExpiresAt);
     editorRef.current?.commands.setContent(d.content, { emitUpdate: false });
     clearTimeout(timer.current);
     setSaveState('saved');
@@ -175,7 +193,11 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
       try {
         const { document: d } = await api.getDoc(docId);
         if (stateRef.current !== 'saved') return; // user started typing while we were fetching
-        if (d.role !== role) setRole(d.role);
+        if (d.role !== role) {
+          setRole(d.role);
+          setPerms(d.permissions);
+        }
+        setAccessEnds(d.accessExpiresAt);
         if (d.version > versionRef.current) adopt(d);
       } catch (e) {
         if (e.status === 404) setRevoked(true);
@@ -270,9 +292,11 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
           <span className="muted small">
             Owned by {initialDoc.owner.name}
             {role === 'viewer' && ' · you can read but not change this document'}
+            {role === 'manager' && ' · you can edit and manage sharing'}
           </span>
         )}
-        {role === 'owner' && (
+        {accessEnds && timeLeft(accessEnds) && <span className="expiry-note small">Your access ends in {timeLeft(accessEnds)}</span>}
+        {perms.share && (
           <button type="button" className="btn primary share-btn" onClick={() => setShowShare(true)}>
             <Users size={16} /> Share{shares.length > 0 ? ` (${shares.length})` : ''}
           </button>
@@ -283,6 +307,14 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
         <p role="alert" className="banner warn">
           <TriangleAlert size={18} />
           <span className="banner-text">Your latest changes are not saved. Click “All documents” again to leave anyway.</span>
+        </p>
+      )}
+      {accessChanged && !revoked && (
+        <p role="alert" className="banner warn">
+          <TriangleAlert size={18} />
+          <span className="banner-text">
+            Your access to this document changed to “{ROLE_LABEL[role]}”. Your last edits could not be saved.
+          </span>
         </p>
       )}
       {revoked && (
@@ -315,10 +347,12 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
         </div>
       </main>
 
-      {showShare && (
+      {showShare && perms.share && (
         <ShareDialog
           doc={{ id: docId, title, owner: initialDoc.owner }}
-          shares={shares}
+          me={user.id}
+          grantable={perms.grantableRoles}
+          initialShares={shares}
           onChange={setShares}
           onClose={() => setShowShare(false)}
         />

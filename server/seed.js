@@ -1,4 +1,5 @@
-// Demo data so the sharing flow can be tried immediately. Only runs against an empty database.
+// Demo data so the sharing flow can be tried immediately. The documents are only created in an empty
+// database; the demo users have no password and can be entered with one click (see auth.js).
 export const DEMO_USERS = [
   { id: 'u-alice', name: 'Alice Anderson', email: 'alice@example.com' },
   { id: 'u-bob', name: 'Bob Brown', email: 'bob@example.com' },
@@ -29,6 +30,14 @@ const PRIVATE = `
 <p>Not shared with anyone. Alice and Carol cannot open it, even with the link.</p>`.trim();
 
 export async function seedIfEmpty(db) {
+  // Databases created before accounts existed already hold these users but not the demo flag. Flag them
+  // (only while they still have no password, so a real account can never be mistaken for a demo one).
+  const ids = DEMO_USERS.map((u) => u.id);
+  await db.query(
+    `update users set is_demo = true where not is_demo and password_hash is null and id in (${ids.map((_, i) => `$${i + 1}`).join(', ')})`,
+    ids,
+  );
+
   const { rows } = await db.query('select count(*)::int as n from users');
   if (rows[0].n > 0) return false;
 
@@ -36,7 +45,7 @@ export async function seedIfEmpty(db) {
   // and both seed, the second is a harmless no-op instead of duplicating documents or failing.
   for (const u of DEMO_USERS) {
     await db.query(
-      'insert into users (id, name, email) values ($1, $2, $3) on conflict do nothing',
+      'insert into users (id, name, email, is_demo) values ($1, $2, $3, true) on conflict do nothing',
       [u.id, u.name, u.email],
     );
   }

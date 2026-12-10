@@ -50,7 +50,9 @@ async function request(method, path, { json, form } = {}) {
 export const api = {
   config: () => request('GET', '/config'),
   demoUsers: () => request('GET', '/auth/users'),
-  login: (email) => request('POST', '/auth/login', { json: { email } }),
+  register: (name, email, password) => request('POST', '/auth/register', { json: { name, email, password } }),
+  login: (email, password) => request('POST', '/auth/login', { json: { email, password } }),
+  demoLogin: (email) => request('POST', '/auth/demo', { json: { email } }),
   me: () => request('GET', '/me'),
   listDocs: () => request('GET', '/documents'),
   createDoc: () => request('POST', '/documents', { json: {} }),
@@ -62,6 +64,11 @@ export const api = {
   getDoc: (id) => request('GET', `/documents/${id}`),
   saveDoc: (id, patch) => request('PATCH', `/documents/${id}`, { json: patch }),
   deleteDoc: (id) => request('DELETE', `/documents/${id}`),
-  share: (id, email, role) => request('POST', `/documents/${id}/shares`, { json: { email, role } }),
+  sharing: (id) => request('GET', `/documents/${id}/sharing`),
+  // `expiresInDays`: leave it out to keep the current expiry, null for "never", or 1..365.
+  share: (id, { email, role, expiresInDays }) =>
+    request('POST', `/documents/${id}/shares`, {
+      json: { email, role, ...(expiresInDays !== undefined && { expiresInDays }) },
+    }),
   unshare: (id, userId) => request('DELETE', `/documents/${id}/shares/${userId}`),
 };

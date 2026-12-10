@@ -15,7 +15,12 @@ async function init() {
   }
   const db = await createDb({ url: DATABASE_URL });
   await seedIfEmpty(db);
-  return createApp({ db, sessionSecret: SESSION_SECRET, demoLogin: process.env.DEMO_LOGIN !== 'false' });
+  return createApp({
+    db,
+    sessionSecret: SESSION_SECRET,
+    demoLogin: process.env.DEMO_LOGIN !== 'false',
+    signUp: process.env.ALLOW_SIGNUP !== 'false',
+  });
 }
 
 export default async function handler(req, res) {

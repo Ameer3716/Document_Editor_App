@@ -71,9 +71,9 @@ test('pg driver: schema (with row level security) is created and seeding is idem
     assert.equal(await seedIfEmpty(db), true);
     assert.equal(await seedIfEmpty(db), false); // second run sees data and does nothing
     const rls = await db.query(
-      "select relname, relrowsecurity from pg_class where relname in ('users','documents','shares') order by relname",
+      "select relname, relrowsecurity from pg_class where relname in ('users','documents','shares','share_events') order by relname",
     );
-    assert.equal(rls.rows.length, 3);
+    assert.equal(rls.rows.length, 4);
     assert.ok(rls.rows.every((r) => r.relrowsecurity === true), JSON.stringify(rls.rows));
     // concurrent cold starts both "seeding" must not fail or duplicate anything
     await db.query('delete from shares');
@@ -91,7 +91,7 @@ test('Vercel handler on the real pg driver: sign in, edit, share, permissions', 
   process.env.DATABASE_URL = url;
   process.env.SESSION_SECRET = 'test-secret';
 
-  const login = async (name) => (await call('POST', '/api/auth/login', { json: { email: `${name}@example.com` } })).body.token;
+  const login = async (name) => (await call('POST', '/api/auth/demo', { json: { email: `${name}@example.com` } })).body.token;
   const [alice, bob, carol] = await Promise.all([login('alice'), login('bob'), login('carol')]);
   assert.ok(alice && bob && carol);
 
@@ -120,4 +120,41 @@ test('Vercel handler on the real pg driver: sign in, edit, share, permissions', 
   const carolList = (await call('GET', '/api/documents', { token: carol })).body;
   assert.ok(carolList.shared.every((d) => d.role === 'viewer'));
   assert.equal(carolList.shared.length, 2);
+});
+
+test('Vercel handler on the real pg driver: accounts, manager role, expiry, audit trail, lockout', async () => {
+  process.env.DATABASE_URL = url;
+  process.env.SESSION_SECRET = 'test-secret';
+
+  // A real account: register, then sign in again with the password (scrypt runs in the serverless function).
+  const reg = await call('POST', '/api/auth/register', { json: { name: 'Pat Pg', email: 'pat@example.org', password: 'a-decent-password' } });
+  assert.equal(reg.status, 201);
+  const login = await call('POST', '/api/auth/login', { json: { email: 'pat@example.org', password: 'a-decent-password' } });
+  assert.equal(login.status, 200);
+  const pat = login.body.token;
+  assert.equal((await call('GET', '/api/me', { token: pat })).body.user.name, 'Pat Pg');
+
+  // Lockout counters use parameterised intervals: make sure the driver accepts them.
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/login', { json: { email: 'pat@example.org', password: 'wrong-' + i } })).status, 401);
+  const locked = await call('POST', '/api/auth/login', { json: { email: 'pat@example.org', password: 'a-decent-password' } });
+  assert.equal(locked.status, 429);
+
+  const alice = (await call('POST', '/api/auth/demo', { json: { email: 'alice@example.com' } })).body.token;
+  const bob = (await call('POST', '/api/auth/demo', { json: { email: 'bob@example.com' } })).body.token;
+  const doc = (await call('POST', '/api/documents', { token: alice, json: { title: 'Roles over pg' } })).body.document;
+
+  // Manager role + expiry (make_interval with a bound parameter) + audit rows (bigint ids come back as strings).
+  const granted = await call('POST', `/api/documents/${doc.id}/shares`, { token: alice, json: { email: 'bob@example.com', role: 'manager', expiresInDays: 7 } });
+  assert.equal(granted.status, 201);
+  const entry = granted.body.shares.find((s) => s.email === 'bob@example.com');
+  assert.equal(entry.role, 'manager');
+  assert.ok(Math.abs((new Date(entry.expiresAt) - Date.now()) / 86_400_000 - 7) < 0.01);
+  assert.equal(granted.body.events.length, 1);
+  assert.ok(Number.isInteger(granted.body.events[0].id));
+
+  // The manager can share onward (editor), but not hand out manager.
+  assert.equal((await call('POST', `/api/documents/${doc.id}/shares`, { token: bob, json: { email: 'carol@example.com', role: 'editor' } })).status, 201);
+  assert.equal((await call('POST', `/api/documents/${doc.id}/shares`, { token: bob, json: { email: 'pat@example.org', role: 'manager' } })).status, 403);
+  const trail = (await call('GET', `/api/documents/${doc.id}/sharing`, { token: bob })).body.events;
+  assert.deepEqual(trail.map((e) => `${e.actor.name}>${e.action}>${e.target.name}`), ['Bob Brown>granted>Carol Chen', 'Alice Anderson>granted>Bob Brown']);
 });
