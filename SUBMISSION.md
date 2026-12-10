@@ -1,4 +1,4 @@
-﻿# Submission: Collab Docs (Ajaia Full Stack Product Engineer assignment)
+# Submission: Collab Docs (Ajaia Full Stack Product Engineer assignment)
 
 **Candidate:** Ameer Sultan
 
