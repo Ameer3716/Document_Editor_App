@@ -103,7 +103,8 @@ On Vercel the static client is served from `dist/` and the API runs as **one ser
 2. **Vercel:** import the GitHub repo (framework preset *Other*; [`vercel.json`](vercel.json) already sets the build command, output folder and the `/api/*` rewrite). Add two environment variables:
    - `DATABASE_URL` = the pooler string from step 1
    - `SESSION_SECRET` = a long random string (e.g. `openssl rand -hex 32`)
-3. **Deploy.** The first request creates the tables and seeds the demo users and documents, so the sharing flow can be reviewed straight away.
+3. **Region:** `vercel.json` pins the function to Tokyo (`hnd1`) to sit next to a Supabase project in `ap-northeast-1`. If your Supabase project is elsewhere, change `regions` to the nearest Vercel region (a function far from its database makes every request slow).
+4. **Deploy.** The first request creates the tables and seeds the demo users and documents, so the sharing flow can be reviewed straight away.
 
 Security notes for Supabase: the tables are created with **row level security enabled and no policies**, which blocks Supabase's public REST API from reading or writing them. Only this server (connecting as the table owner) can. The connection is encrypted (TLS); the server certificate is not verified, because Supabase's CA is not in Node's default trust store (`sslmode=require` semantics).
 
