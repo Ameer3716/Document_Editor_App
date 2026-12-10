@@ -20,6 +20,16 @@ Browser (React + TipTap)  ──JSON/HTTPS──►  Express API  ──SQL─�
 
 One deployable: Express serves the API under `/api` and the built client from `dist/`. No separate frontend host, no CORS.
 
+### Design
+
+The UI was designed before it was styled: a written design system (warm paper canvas, white surfaces, a single indigo accent, Inter for the interface and Newsreader for document text) plus one prompt per screen produced six mockups, and the client was then built to match them (`docs/design/DESIGN_PROMPT.md`). Decisions that are not obvious from the code:
+
+- **Tokens at the top of one stylesheet.** The palette, fonts, shadows and top-bar height are CSS custom properties on `:root` in `client/src/styles.css` (a few one-off hover tints are written directly in their rules). Components use class names; the only inline style is the per-person avatar colour.
+- **Fonts are self-hosted** (`@fontsource-variable`, Latin subset, bundled by Vite). The production CSP is `default-src 'self'`, which would block Google Fonts, and self-hosting also avoids a third-party request. Cost: about 170 KB of font files.
+- **Icons are inline SVG** in one small file instead of an icon dependency.
+- **Roles are readable at a glance**: the same three badges (Owner, Can edit, View only) appear in the list, the editor header and the share dialog, and a view-only page drops the toolbar and Share button entirely rather than disabling them.
+- **Responsive**: the sign-in page stacks below 860 px; below 640 px the save status collapses to its icon (the words stay available to screen readers) and the back button to an arrow. Checked at 375 px on the sign-in, list and editor pages with no horizontal overflow.
+
 ### Data model
 
 ```

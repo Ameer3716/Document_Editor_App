@@ -9,7 +9,16 @@ A lightweight collaborative document editor inspired by Google Docs: create and 
 | **Storage** | PostgreSQL. Embedded [PGlite](https://pglite.dev) locally (zero install), real Postgres (Supabase) via `DATABASE_URL` in production |
 | **Tests** | Node's built-in test runner, 17 tests (`npm test`) |
 
-![Documents](docs/screenshots/2-documents.jpg)
+| | |
+|---|---|
+| ![Sign in](docs/screenshots/1-login.jpg) | ![Documents](docs/screenshots/2-documents.jpg) |
+| **Sign in** (demo user picker) | **Documents**: owned and shared, with role badges |
+| ![Editor](docs/screenshots/3-editor.jpg) | ![Share dialog](docs/screenshots/4-share-dialog.jpg) |
+| **Editor** (owner view) | **Share dialog**: people, roles, remove |
+| ![View only](docs/screenshots/5-view-only.jpg) | ![Conflict](docs/screenshots/6-conflict.jpg) |
+| **View only**: no toolbar, read-only text | **Edit conflict**: two people saved at once |
+
+The interface was designed first as mockups (prompts in [`docs/design/DESIGN_PROMPT.md`](docs/design/DESIGN_PROMPT.md)) and then built to match; see "Design" in ARCHITECTURE.md. The screenshots above are taken from the running app.
 
 ## Quick start (2 minutes)
 
@@ -55,7 +64,7 @@ Sign-in is a user picker (no passwords; see "Why mocked auth" below).
 **1. Creating and editing**
 - New document, rename (title field in the top bar), edit in the browser, reopen from the list.
 - Rich text: **bold**, *italic*, underline, headings (H1 to H3), bulleted and numbered lists, undo/redo, keyboard shortcuts (Ctrl+B/I/U, Ctrl+S saves immediately).
-- **Autosave** about 0.7 s after you stop typing, with a visible status (`Unsaved changes…` → `Saving…` → `✓ Saved`, or a clear error with Retry). Closing the tab with unsaved work asks first; the “All documents” link saves before it leaves.
+- **Autosave** about 0.7 s after you stop typing, with a visible status (`Unsaved changes…` → `Saving…` → `Saved`, or a clear error with Retry). Closing the tab with unsaved work asks first; the “All documents” link saves before it leaves.
 
 **2. File upload**
 - **Import file** on the documents screen turns an uploaded file into a **new editable document**.
@@ -130,6 +139,11 @@ client/src/
   components/Editor.jsx        editor, toolbar, autosave state machine, conflict + live-refresh handling
   components/DocList.jsx       owned/shared lists, new, import, delete
   components/ShareDialog.jsx   sharing UI
+  components/Icons.jsx         inline SVG icons (no icon library)
+  components/Avatar.jsx        initials avatar with a stable colour per person
+  fonts.css, styles.css        self-hosted fonts and the whole stylesheet (design tokens in :root)
+docs/design/DESIGN_PROMPT.md   the design-system and per-screen prompts the mockups came from
+docs/screenshots/              screenshots taken from the running app
 test/api.test.js               10 API tests (in-memory Postgres)
 test/pg-driver.test.js         4 tests: real pg driver + Vercel handler over the Postgres wire protocol
 samples/                       files to try the import with

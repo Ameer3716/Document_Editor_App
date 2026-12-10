@@ -31,7 +31,8 @@ Fastest sharing check: sign in as Alice → open *Welcome to Collab Docs* → **
 | `client/` | React + TipTap editor UI (Vite) |
 | `test/` | 17 automated tests (API behaviour, plus the real `pg` driver, the Vercel handler and Vercel-loader compatibility) |
 | `samples/` | `.md`, `.txt` and `.docx` files to try the import |
-| `docs/screenshots/` | Screenshots of sign-in, documents list, editor and share dialog |
+| `docs/screenshots/` | Screenshots from the running app: sign-in, documents, editor, share dialog, view-only page, edit conflict |
+| `docs/design/` | The design prompts (design system plus one per screen) the interface was mocked up from |
 | `api/index.js`, `vercel.json` | Vercel serverless entry point and configuration (deployed on Vercel + Supabase) |
 | `Dockerfile`, `.env.example` | Container deployment option and configuration |
 | `package.json`, `package-lock.json`, `vite.config.js` | Project definition |

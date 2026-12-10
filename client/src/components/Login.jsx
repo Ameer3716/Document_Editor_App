@@ -1,5 +1,24 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
+import Avatar from './Avatar.jsx';
+import { Brand } from './Header.jsx';
+import { ChevronRight } from './Icons.jsx';
+
+// Decorative only: three overlapping document cards and a cluster of avatars, built from CSS shapes.
+function Illustration() {
+  return (
+    <div className="illus" aria-hidden="true">
+      <div className="illus-card c1"><i className="ttl" /><i className="lines" /></div>
+      <div className="illus-card c3"><i className="ttl" /><i className="lines" /></div>
+      <div className="illus-card c2"><i className="ttl" /><i className="lines" /></div>
+      <div className="illus-people">
+        <Avatar name="Alice" size="sm" />
+        <Avatar name="Bob" size="sm" />
+        <Avatar name="Carol" size="sm" />
+      </div>
+    </div>
+  );
+}
 
 export default function Login({ onSignedIn }) {
   const [users, setUsers] = useState(null);
@@ -27,30 +46,37 @@ export default function Login({ onSignedIn }) {
 
   return (
     <main className="login">
-      <div className="login-card">
-        <h1>Collab Docs</h1>
-        <p className="muted">
-          A lightweight collaborative document editor. Sign in as one of the demo users to try sharing:
-          open the same document as different people to see owner, editor and view-only access.
-        </p>
-        {error && <p role="alert" className="error">{error}</p>}
-        {!users && !error && <p className="muted">Loading demo users…</p>}
-        <ul className="user-list">
-          {users?.map((u) => (
-            <li key={u.id}>
-              <button type="button" className="user-btn" disabled={busy} onClick={() => signIn(u.email)}>
-                <span className="avatar" aria-hidden="true">{u.name[0]}</span>
-                <span>
-                  <strong>{u.name}</strong>
-                  <br />
-                  <span className="muted small">{u.email}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p className="muted small">Demo sign-in only: there are no passwords. See the README for why.</p>
-      </div>
+      <header className="login-top"><Brand /></header>
+      <section className="login-hero">
+        <h1>Write together, share with care.</h1>
+        <p className="lead">A lightweight collaborative editor with owner, editor and view-only access.</p>
+        <Illustration />
+      </section>
+      <section className="login-panel" aria-label="Sign in">
+        <div className="login-card">
+          <h2>Sign in as a demo user</h2>
+          <p className="muted">
+            Open the same document as different people to see owner, editor and view-only access.
+          </p>
+          {error && <p role="alert" className="error">{error}</p>}
+          {!users && !error && <p className="muted">Loading demo users…</p>}
+          <ul className="user-list">
+            {users?.map((u) => (
+              <li key={u.id}>
+                <button type="button" className="user-btn" disabled={busy} onClick={() => signIn(u.email)}>
+                  <Avatar name={u.name} />
+                  <span className="user-meta">
+                    <strong>{u.name}</strong>
+                    <span className="muted small">{u.email}</span>
+                  </span>
+                  <ChevronRight size={16} className="chev" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small note">Demo sign-in only: there are no passwords. See the README for why.</p>
+        </div>
+      </section>
     </main>
   );
 }

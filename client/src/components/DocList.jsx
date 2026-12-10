@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
-import Header from './Header.jsx';
+import Header, { Brand } from './Header.jsx';
+import { FileText, Plus, Trash, Upload } from './Icons.jsx';
 
 const ROLE_LABEL = { owner: 'Owner', editor: 'Can edit', viewer: 'View only' };
 
@@ -13,7 +14,7 @@ function DocRow({ doc, onOpen, onDelete }) {
   return (
     <li className="doc-row">
       <button type="button" className="doc-open" onClick={() => onOpen(doc.id)}>
-        <span className="doc-icon" aria-hidden="true">📄</span>
+        <span className="doc-icon" aria-hidden="true"><FileText size={20} /></span>
         <span className="doc-main">
           <span className="doc-title">{doc.title}</span>
           <span className="muted small">
@@ -34,8 +35,14 @@ function DocRow({ doc, onOpen, onDelete }) {
             <button type="button" className="btn ghost" onClick={() => setConfirming(false)}>Cancel</button>
           </span>
         ) : (
-          <button type="button" className="btn ghost" aria-label={`Delete ${doc.title}`} onClick={() => setConfirming(true)}>
-            Delete
+          <button
+            type="button"
+            className="icon-btn row-delete"
+            aria-label={`Delete ${doc.title}`}
+            title="Delete document"
+            onClick={() => setConfirming(true)}
+          >
+            <Trash size={17} />
           </button>
         ))}
     </li>
@@ -116,17 +123,24 @@ export default function DocList({ user, onOpen, onSignOut }) {
   return (
     <>
       <Header user={user} onSignOut={onSignOut}>
-        <strong className="brand">Collab Docs</strong>
+        <Brand />
       </Header>
       <main className="page">
-        <div className="actions">
-          <button type="button" className="btn primary" disabled={busy} onClick={createDoc}>＋ New document</button>
-          <button type="button" className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>
-            ⬆ Import file
-          </button>
-          <input ref={fileInput} type="file" accept={accept} hidden onChange={importFile} aria-label="Import file" />
-          <span className="muted small">Import supports {supportedText} (max 2 MB). It creates a new editable document.</span>
+        <div className="page-head">
+          <h1>Your documents</h1>
+          <div className="actions">
+            <button type="button" className="btn" disabled={busy} onClick={() => fileInput.current?.click()}>
+              <Upload size={16} /> Import file
+            </button>
+            <button type="button" className="btn primary" disabled={busy} onClick={createDoc}>
+              <Plus size={16} /> New document
+            </button>
+            <input ref={fileInput} type="file" accept={accept} hidden onChange={importFile} aria-label="Import file" />
+          </div>
         </div>
+        <p className="muted small page-note">
+          Import supports {supportedText} (max 2 MB). It creates a new editable document.
+        </p>
 
         {error && <p role="alert" className="error">{error}</p>}
         {!docs && !error && <p className="muted">Loading…</p>}

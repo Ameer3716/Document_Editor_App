@@ -4,6 +4,9 @@ import StarterKit from '@tiptap/starter-kit';
 import { api } from '../api.js';
 import Header from './Header.jsx';
 import ShareDialog from './ShareDialog.jsx';
+import {
+  ArrowLeft, Bold, ChevronDown, CircleCheck, Italic, List, ListOrdered, Lock, Redo, TriangleAlert, Underline, Undo, Users,
+} from './Icons.jsx';
 
 const SAVE_DELAY_MS = 700; // debounce for autosave
 const POLL_MS = 6000; // how often an idle editor checks for changes made by collaborators
@@ -243,7 +246,10 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
   return (
     <>
       <Header user={user} onSignOut={onSignOut}>
-        <button type="button" className="btn ghost" onClick={goBack}>← All documents</button>
+        <button type="button" className="btn back-btn" aria-label="All documents" onClick={goBack}>
+          <ArrowLeft size={16} /> <span className="btn-label">All documents</span>
+        </button>
+        <span className="vsep" aria-hidden="true" />
         {canEdit ? (
           <input
             className="title-input"
@@ -268,24 +274,29 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
         )}
         {role === 'owner' && (
           <button type="button" className="btn primary share-btn" onClick={() => setShowShare(true)}>
-            Share{shares.length > 0 ? ` (${shares.length})` : ''}
+            <Users size={16} /> Share{shares.length > 0 ? ` (${shares.length})` : ''}
           </button>
         )}
       </div>
 
       {leaveArmed && (
         <p role="alert" className="banner warn">
-          Your latest changes are not saved. Click “All documents” again to leave anyway.
+          <TriangleAlert size={18} />
+          <span className="banner-text">Your latest changes are not saved. Click “All documents” again to leave anyway.</span>
         </p>
       )}
       {revoked && (
         <p role="alert" className="banner danger">
-          You no longer have access to this document. Changes can no longer be saved; return to your documents.
+          <TriangleAlert size={18} />
+          <span className="banner-text">
+            You no longer have access to this document. Changes can no longer be saved; return to your documents.
+          </span>
         </p>
       )}
       {saveState === 'conflict' && (
         <div role="alert" className="banner danger">
-          <span>
+          <TriangleAlert size={18} />
+          <span className="banner-text">
             Someone else saved this document while you were editing. Load their version (your unsaved edits
             here are discarded), or keep yours and overwrite theirs.
           </span>
@@ -317,17 +328,28 @@ function EditorBody({ initialDoc, initialShares, user, onBack, onSignOut }) {
 }
 
 function SaveStatus({ state, error, canEdit, onRetry }) {
-  if (!canEdit) return <span className="save-status muted">Read-only</span>;
+  if (!canEdit) {
+    return (
+      <span className="save-status readonly">
+        <Lock size={13} /> <span className="save-text">Read-only</span>
+      </span>
+    );
+  }
   const text = {
-    saved: '✓ Saved',
+    saved: 'Saved',
     dirty: 'Unsaved changes…',
     saving: 'Saving…',
-    conflict: 'Not saved: out of date',
+    conflict: 'Conflict: not saved',
     error: `Not saved: ${error || 'something went wrong'}`,
   }[state];
+  const icon =
+    state === 'saved' ? <CircleCheck size={14} /> :
+    state === 'conflict' || state === 'error' ? <TriangleAlert size={14} /> :
+    <span className="dot" aria-hidden="true" />;
   return (
     <span className={`save-status ${state}`} role="status" aria-live="polite">
-      {text}
+      {icon}
+      <span className="save-text">{text}</span>
       {state === 'error' && (
         <button type="button" className="btn ghost small-btn" onClick={onRetry}>Retry</button>
       )}
@@ -366,22 +388,25 @@ function Toolbar({ editor }) {
 
   return (
     <div className="toolbar" role="toolbar" aria-label="Formatting">
-      <Btn label="Undo" title="Undo (Ctrl+Z)" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}>↶</Btn>
-      <Btn label="Redo" title="Redo (Ctrl+Y)" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}>↷</Btn>
+      <Btn label="Undo" title="Undo (Ctrl+Z)" disabled={!editor.can().undo()} onClick={() => editor.chain().focus().undo().run()}><Undo size={16} /></Btn>
+      <Btn label="Redo" title="Redo (Ctrl+Y)" disabled={!editor.can().redo()} onClick={() => editor.chain().focus().redo().run()}><Redo size={16} /></Btn>
       <span className="sep" />
-      <select aria-label="Text style" className="style-select" value={block ?? 'p'} onChange={setBlock}>
-        <option value="p">Normal text</option>
-        <option value="1">Heading 1</option>
-        <option value="2">Heading 2</option>
-        <option value="3">Heading 3</option>
-      </select>
+      <span className="select-wrap">
+        <select aria-label="Text style" className="style-select" value={block ?? 'p'} onChange={setBlock}>
+          <option value="p">Paragraph</option>
+          <option value="1">Heading 1</option>
+          <option value="2">Heading 2</option>
+          <option value="3">Heading 3</option>
+        </select>
+        <ChevronDown size={15} className="select-chev" />
+      </span>
       <span className="sep" />
-      <Btn label="Bold" title="Bold (Ctrl+B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></Btn>
-      <Btn label="Italic" title="Italic (Ctrl+I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></Btn>
-      <Btn label="Underline" title="Underline (Ctrl+U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><u>U</u></Btn>
+      <Btn label="Bold" title="Bold (Ctrl+B)" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><Bold size={16} /></Btn>
+      <Btn label="Italic" title="Italic (Ctrl+I)" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><Italic size={16} /></Btn>
+      <Btn label="Underline" title="Underline (Ctrl+U)" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><Underline size={16} /></Btn>
       <span className="sep" />
-      <Btn label="Bulleted list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}>• List</Btn>
-      <Btn label="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1. List</Btn>
+      <Btn label="Bulleted list" active={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}><List size={16} /></Btn>
+      <Btn label="Numbered list" active={editor.isActive('orderedList')} onClick={() => editor.chain().focus().toggleOrderedList().run()}><ListOrdered size={16} /></Btn>
     </div>
   );
 }
