@@ -434,7 +434,7 @@ Together they cut traffic from about 21 MB to about 0.3 MB per user-hour (about 
 | Real browser (headless Chrome, scripted) | 13 earlier flow checks and 35 new ones pass: register and sign in through the UI, wrong password, demo shortcut, viewer and editor views, manager flow with expiry and activity, demotion mid-edit, 375 px layout without horizontal scroll. The only console errors are the 401 and 403 the script provokes on purpose. |
 | Upgrade of an existing database | Tested with the previous schema and data (also against the real `pg` driver); no rows lost, equals a fresh install; the test fails if the migration step is removed. |
 | **Live deployment after the push** | The existing seed documents and shares survived the in-place upgrade; registering, signing in, a wrong password (401), granting Manager with an expiry, the manager's limits (403 on creating a manager and on deleting), the audit trail and a forged old-format token (401) all behave as designed (15 of 15 checks). Row level security is on for all four tables, and the role constraint includes `manager`. |
-| Not verified | Behaviour under high load against Supabase; accessibility with a screen reader (checked structurally); contrast measured by eye; the `Dockerfile` idea was dropped from the package because it was never built. |
+| Not verified | Behaviour under high load against Supabase; accessibility with a screen reader (checked structurally); contrast measured by eye; no container image was built or tested (deployment is Vercel + Supabase). |
 
 ## 8. Next steps
 
